@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QR & Códigos de barras — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header,footer{background:var(--panel);padding:16px;text-align:center}
+h1{color:var(--mint);margin:6px 0}
+main{padding:18px;max-width:1100px;margin:0 auto}
+.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.tab{border:1px solid #2a2a2a;background:#111;color:#ddd;padding:8px 12px;border-radius:10px;cursor:pointer}
+.tab.active{background:var(--mint);color:#00331f;font-weight:800;border-color:transparent}
+.section{display:none;margin-top:14px}
+.section.active{display:block}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:12px;padding:12px;flex:1;min-width:280px}
+label{display:block;margin:6px 0;color:#ddd}
+input,select,button,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #3a3a3a;background:#0f0f10;color:#fff}
+textarea{min-height:90px;resize:vertical}
+button{background:var(--mint);border:none;color:#00331f;font-weight:800;cursor:pointer}
+.small{font-size:.9rem;color:#bbb}
+.board{position:relative;background:
+  conic-gradient(#e6e6e6 25%,#cfcfcf 0 50%,#e6e6e6 0 75%,#cfcfcf 0) 0 0/18px 18px;
+  border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:260px}
+canvas, img{max-width:100%;height:auto;display:block}
+.controls-inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.badge{background:#0e0e10;border:1px solid #2a2a2a;border-radius:999px;padding:4px 10px;color:#bbb;font-size:.85rem}
+.bar-wrap{width:min(560px,95%);height:10px;background:#222;border-radius:999px;margin:12px auto 0;overflow:hidden;display:none}
+.bar{height:100%;width:0;background:var(--mint);transition:width .2s}
+.grid2{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){.grid2{grid-template-columns:1fr 1fr}}
+.videoWrap{position:relative;background:#000;border-radius:10px;overflow:hidden;min-height:240px}
+video{width:100%;height:auto;display:block}
+.overlay{position:absolute;inset:0;pointer-events:none}
+.result{white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.link{color:var(--mint);text-decoration:none;font-weight:800}
+.center{text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>QR & Códigos de barras</h1>
+  <p class="small">Genera y lee QR / Code128 / EAN / UPC / Code39 / ITF — todo en tu navegador ✨</p>
+</header>
+
+<main>
+  <div class="tabs">
+    <button class="tab active" data-tab="gen">Generar</button>
+    <button class="tab" data-tab="scan">Leer</button>
+  </div>
+
+  <!-- Generar -->
+  <section id="gen" class="section active">
+    <div class="row">
+      <div class="card" style="max-width:420px">
+        <label>Tipo de código</label>
+        <select id="genType">
+          <option value="qr">QR</option>
+          <option value="code128">Code128</option>
+          <option value="ean13">EAN-13</option>
+          <option value="ean8">EAN-8</option>
+          <option value="upc">UPC-A</option>
+          <option value="itf">ITF</option>
+          <option value="code39">Code39</option>
+        </select>
+
+        <label>Contenido</label>
+        <textarea id="genText" placeholder="Texto / URL / datos"></textarea>
+
+        <div id="qrOpts">
+          <div class="controls-inline">
+            <label style="flex:1">Tamaño (px)
+              <input id="qrSize" type="number" value="320" min="120" step="10">
+            </label>
+            <label style="flex:1">Margen (módulos)
+              <input id="qrMargin" type="number" value="2" min="0" step="1">
+            </label>
+          </div>
+          <div class="controls-inline">
+            <label style="flex:1">Error corr. (QR)
+              <select id="qrEcc">
+                <option value="M">M (estándar)</option>
+                <option value="L">L</option>
+                <option value="Q">Q</option>
+                <option value="H">H (más robusto)</option>
+              </select>
+            </label>
+            <label style="flex:1">Color
+              <input id="qrColor" type="color" value="#000000">
+            </label>
+          </div>
+        </div>
+
+        <div id="barOpts" style="display:none">
+          <div class="controls-inline">
+            <label style="flex:1">Ancho barra
+              <input id="barWidth" type="number" value="2" min="1" step="1">
+            </label>
+            <label style="flex:1">Alto (px)
+              <input id="barHeight" type="number" value="120" min="40" step="5">
+            </label>
+          </div>
+          <div class="controls-inline">
+            <label style="flex:1">Mostrar texto
+              <select id="barValue">
+                <option value="1" selected>Sí</option>
+                <option value="0">No</option>
+              </select>
+            </label>
+            <label style="flex:1">Color
+              <input id="barColor" type="color" value="#000000">
+            </label>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="btnGen">Generar</button>
+          <a id="btnDownload" class="link" style="display:none" download="">⬇ Descargar</a>
+        </div>
+        <p class="small">Consejo: Para QR de Wi-Fi puedes usar el formato <code>WIFI:T:WPA;S:MiRed;P:MiClave;;</code></p>
+      </div>
+
+      <div class="card">
+        <div class="board" id="previewBoard">
+          <canvas id="outCanvas"></canvas>
+        </div>
+        <p id="metaOut" class="small"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Leer -->
+  <section id="scan" class="section">
+    <div class="grid2">
+      <!-- Cámara -->
+      <div class="card">
+        <h3 style="margin-top:0">Desde cámara</h3>
+        <div class="controls-inline">
+          <select id="camMode" style="flex:1">
+            <option value="qr">Escanear QR (rápido)</option>
+            <option value="bar">Escanear códigos de barras</option>
+          </select>
+          <button id="startCam">Iniciar cámara</button>
+          <button id="stopCam" class="small" style="background:#1a1a1a;color:#ddd;border:1px solid #2a2a2a">Detener</button>
+        </div>
+        <div class="videoWrap" id="videoWrap">
+          <video id="video" playsinline></video>
+          <canvas id="overlay" class="overlay"></canvas>
+        </div>
+        <div class="bar-wrap" id="barWrapCam"><div class="bar" id="barCam"></div></div>
+        <p class="small" id="camStatus">Elige modo y inicia cámara.</p>
+        <div class="result" id="camResult"></div>
+      </div>
+
+      <!-- Imagen -->
+      <div class="card">
+        <h3 style="margin-top:0">Desde imagen</h3>
+        <div class="controls-inline">
+          <input id="file" type="file" accept="image/*">
+          <button id="scanImg">Leer</button>
+        </div>
+        <div class="board"><canvas id="imgCanvas"></canvas></div>
+        <div class="bar-wrap" id="barWrapImg"><div class="bar" id="barImg"></div></div>
+        <p class="small" id="imgStatus">Sube una foto con un QR o código de barras.</p>
+        <div class="result" id="imgResult"></div>
+      </div>
+    </div>
+    <div class="center" style="margin-top:14px">
+      <a href="index.html" class="link">⬅ Volver al inicio</a>
+    </div>
+  </section>
+
+  <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
+</main>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<!-- Librerías (CDN) -->
+<!-- Generar QR -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<!-- Generar Barras -->
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<!-- Leer QR desde imagen/video -->
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<!-- Leer códigos de barras (cámara/imagen) -->
+<script src="https://cdn.jsdelivr.net/npm/quagga@0.12.1/dist/quagga.min.js"></script>
+
+<script>
+/* Tabs */
+document.querySelectorAll('.tab').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+/* Util */
+const barWrap = document.getElementById('barWrap'), bar = document.getElementById('bar');
+function setProgress(p){ barWrap.style.display='block'; bar.style.width=Math.max(0,Math.min(100,p))+'%'; }
+function hideProgress(){ setTimeout(()=>barWrap.style.display='none', 350); }
+
+/* ---------- GENERAR ---------- */
+const genType = document.getElementById('genType');
+const genText = document.getElementById('genText');
+const outCanvas = document.getElementById('outCanvas');
+const metaOut = document.getElementById('metaOut');
+const btnGen = document.getElementById('btnGen');
+const btnDownload = document.getElementById('btnDownload');
+
+const qrOpts = {
+  size: document.getElementById('qrSize'),
+  margin: document.getElementById('qrMargin'),
+  ecc: document.getElementById('qrEcc'),
+  color: document.getElementById('qrColor')
+};
+const barOpts = {
+  width: document.getElementById('barWidth'),
+  height: document.getElementById('barHeight'),
+  show: document.getElementById('barValue'),
+  color: document.getElementById('barColor')
+};
+const qrOptsBox = document.getElementById('qrOpts');
+const barOptsBox = document.getElementById('barOpts');
+
+genType.addEventListener('change', ()=>{
+  const isQR = genType.value==='qr';
+  qrOptsBox.style.display = isQR ? 'block':'none';
+  barOptsBox.style.display = isQR ? 'none':'block';
+});
+
+btnGen.addEventListener('click', async ()=>{
+  const t = genType.value;
+  const txt = genText.value.trim();
+  if(!txt){ alert('Escribe contenido'); return; }
+  setProgress(20);
+
+  try{
+    if(t==='qr'){
+      const size = Math.max(120, parseInt(qrOpts.size.value||'320',10));
+      const margin = Math.max(0, parseInt(qrOpts.margin.value||'2',10));
+      outCanvas.width = size; outCanvas.height = size;
+      await QRCode.toCanvas(outCanvas, txt, {
+        errorCorrectionLevel: qrOpts.ecc.value,
+        margin, width:size, color:{dark: qrOpts.color.value, light:'#ffffff'}
+      });
+      metaOut.textContent = `QR ${size}×${size}px • ECC ${qrOpts.ecc.value}`;
+      prepareDownload(outCanvas, suggestName(txt, 'qr.png'));
+    } else {
+      const width = Math.max(1, parseInt(barOpts.width.value||'2',10));
+      const height = Math.max(40, parseInt(barOpts.height.value||'120',10));
+      outCanvas.width = Math.max(320, height*2.2); outCanvas.height = height + 40;
+      const showValue = barOpts.show.value==='1';
+      // Validaciones básicas por tipo
+      let format='CODE128';
+      let val = txt;
+      if (t==='code128') format='CODE128';
+      if (t==='ean13'){ format='EAN13'; if(!/^\d{12,13}$/.test(val)) return alert('EAN-13: 12-13 dígitos'); }
+      if (t==='ean8'){  format='EAN8';  if(!/^\d{7,8}$/.test(val)) return alert('EAN-8: 7-8 dígitos'); }
+      if (t==='upc'){   format='UPC';   if(!/^\d{11,12}$/.test(val)) return alert('UPC-A: 11-12 dígitos'); }
+      if (t==='itf'){   format='ITF';   if(!/^\d+$/.test(val)) return alert('ITF: sólo números'); }
+      if (t==='code39'){format='CODE39';}
+      JsBarcode(outCanvas, val, {
+        format, lineColor: barOpts.color.value, width, height,
+        displayValue: showValue, margin: 10, background:'#ffffff',
+        valid:(ok)=>{ if(!ok) alert('Contenido no válido para '+format); }
+      });
+      metaOut.textContent = `${format} • ${val}`;
+      prepareDownload(outCanvas, suggestName(val, (format+'.png').toLowerCase()));
+    }
+  }catch(e){
+    console.error(e);
+    alert('No se pudo generar el código.');
+  } finally {
+    setProgress(100); hideProgress();
+  }
+});
+
+function prepareDownload(canvas, name){
+  const url = canvas.toDataURL('image/png');
+  btnDownload.href = url; btnDownload.download = name; btnDownload.style.display='inline-block';
+}
+function suggestName(txt, def){
+  const clean = txt.replace(/[^\w\-]+/g,'_').slice(0,24);
+  return (clean||'codigo')+'_'+def;
+}
+
+/* ---------- LEER: Cámara e Imagen ---------- */
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const vtx = overlay.getContext('2d');
+const camMode = document.getElementById('camMode');
+const startCam = document.getElementById('startCam');
+const stopCam = document.getElementById('stopCam');
+const camStatus = document.getElementById('camStatus');
+const camResult = document.getElementById('camResult');
+const barWrapCam = document.getElementById('barWrapCam'), barCam = document.getElementById('barCam');
+
+let stream=null, rafId=null, qrLoop=null, quaggaRunning=false;
+
+function setCamProgress(p){ barWrapCam.style.display='block'; barCam.style.width=Math.max(0,Math.min(100,p))+'%'; }
+function hideCamProgress(){ setTimeout(()=>barWrapCam.style.display='none', 350); }
+
+startCam.addEventListener('click', async ()=>{
+  await stopCamera();
+  camResult.textContent=''; camStatus.textContent='Iniciando cámara…';
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
+    video.srcObject = stream; await video.play();
+    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+    if(camMode.value==='qr'){ startQRScanner(); } else { startBarScanner(); }
+  }catch(e){
+    console.error(e);
+    camStatus.textContent='No se pudo acceder a la cámara.';
+  }
+});
+
+stopCam.addEventListener('click', stopCamera);
+
+async function stopCamera(){
+  if(rafId){ cancelAnimationFrame(rafId); rafId=null; }
+  if(qrLoop){ clearInterval(qrLoop); qrLoop=null; }
+  vtx.clearRect(0,0,overlay.width, overlay.height);
+  if(quaggaRunning){ Quagga.stop(); quaggaRunning=false; }
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  camStatus.textContent='Cámara detenida.'; hideCamProgress();
+}
+
+function drawBox(points, color='#00ff99'){
+  vtx.strokeStyle=color; vtx.lineWidth=3; vtx.beginPath();
+  vtx.moveTo(points[0].x, points[0].y);
+  for(let i=1;i<points.length;i++){ vtx.lineTo(points[i].x, points[i].y); }
+  vtx.closePath(); vtx.stroke();
+}
+function drawRect(box, color='#ff4d4d'){
+  vtx.strokeStyle=color; vtx.lineWidth=3; vtx.strokeRect(box.x, box.y, box.w, box.h);
+}
+
+function startQRScanner(){
+  setCamProgress(25);
+  const temp = document.createElement('canvas');
+  const tctx = temp.getContext('2d', {willReadFrequently:true});
+  qrLoop = setInterval(()=>{
+    if(!video.videoWidth) return;
+    temp.width = video.videoWidth; temp.height = video.videoHeight;
+    tctx.drawImage(video, 0, 0, temp.width, temp.height);
+    const img = tctx.getImageData(0,0,temp.width,temp.height);
+    const code = jsQR(img.data, temp.width, temp.height, {inversionAttempts:'attemptBoth'});
+    vtx.clearRect(0,0,overlay.width,overlay.height);
+    if(code){
+      const loc = code.location;
+      drawBox([loc.topLeftCorner,loc.topRightCorner,loc.bottomRightCorner,loc.bottomLeftCorner]);
+      camResult.textContent = `QR detectado:\n${code.data}`;
+      camStatus.textContent = '¡Listo!';
+      setCamProgress(100);
+    } else {
+      camStatus.textContent = 'Buscando QR…';
+      setCamProgress(60);
+    }
+  }, 180);
+}
+
+function startBarScanner(){
+  if(!window.Quagga){ camStatus.textContent='Quagga no cargó.'; return; }
+  setCamProgress(30);
+  const target = document.getElementById('videoWrap'); // Quagga creará su propio <video> y overlay
+  Quagga.init({
+    inputStream : {
+      type : "LiveStream",
+      target,
+      constraints: { facingMode: "environment" }
+    },
+    locator: { patchSize: "medium", halfSample: true },
+    numOfWorkers: 2,
+    decoder : {
+      readers: ["code_128_reader","ean_reader","ean_8_reader","upc_reader","code39_reader","itf_reader"]
+    },
+    locate: true
+  }, function(err) {
+      if (err) { console.error(err); camStatus.textContent='No se pudo iniciar el lector.'; hideCamProgress(); return; }
+      Quagga.start(); quaggaRunning=true; camStatus.textContent='Escaneando códigos de barras…'; setCamProgress(60);
+  });
+
+  Quagga.onDetected(function(result) {
+    if(!result || !result.codeResult) return;
+    const code = result.codeResult.code;
+    const fmt  = result.codeResult.format;
+    camResult.textContent = `Detectado (${fmt}):\n${code}`;
+    camStatus.textContent = '¡Listo!';
+    setCamProgress(100);
+  });
+}
+
+/* Imagen a leer */
+const fileEl = document.getElementById('file');
+const scanImgBtn = document.getElementById('scanImg');
+const imgCanvas = document.getElementById('imgCanvas');
+const imgStatus = document.getElementById('imgStatus');
+const imgResult = document.getElementById('imgResult');
+const barWrapImg = document.getElementById('barWrapImg'), barImg = document.getElementById('barImg');
+
+function setImgProgress(p){ barWrapImg.style.display='block'; barImg.style.width=Math.max(0,Math.min(100,p))+'%'; }
+function hideImgProgress(){ setTimeout(()=>barWrapImg.style.display='none', 350); }
+
+scanImgBtn.addEventListener('click', async ()=>{
+  const f = fileEl.files?.[0];
+  if(!f){ alert('Primero sube una imagen'); return; }
+  imgResult.textContent=''; imgStatus.textContent='Procesando imagen…'; setImgProgress(20);
+
+  const url = URL.createObjectURL(f);
+  const img = new Image(); img.src = url; await img.decode().catch(()=>{});
+  URL.revokeObjectURL(url);
+
+  // ajustar canvas
+  const maxSide = 1600; // aceleramos el análisis
+  let w = img.naturalWidth, h = img.naturalHeight;
+  if(Math.max(w,h) > maxSide){ const s = maxSide/Math.max(w,h); w=Math.round(w*s); h=Math.round(h*s); }
+  imgCanvas.width = w; imgCanvas.height = h;
+  const ctx = imgCanvas.getContext('2d', {willReadFrequently:true});
+  ctx.drawImage(img, 0,0,w,h);
+
+  // 1) Intento QR con jsQR
+  const imageData = ctx.getImageData(0,0,w,h);
+  const qr = jsQR(imageData.data, w, h, {inversionAttempts:'attemptBoth'});
+  if(qr){
+    drawBoxOnCanvas(ctx, [qr.location.topLeftCorner,qr.location.topRightCorner,qr.location.bottomRightCorner,qr.location.bottomLeftCorner]);
+    imgResult.textContent = `QR detectado:\n${qr.data}`;
+    imgStatus.textContent = '¡Listo (QR)!'; setImgProgress(100); return;
+  }
+  setImgProgress(60); imgStatus.textContent='Buscando código de barras…';
+
+  // 2) Intento Barras con Quagga.decodeSingle
+  Quagga.decodeSingle({
+    src: imgCanvas.toDataURL('image/png'),
+    numOfWorkers: 0,
+    inputStream: { size: w+'x'+h },
+    decoder: { readers: ["code_128_reader","ean_reader","ean_8_reader","upc_reader","code39_reader","itf_reader"] },
+    locate: true
+  }, function(result){
+    if(result && result.codeResult){
+      imgResult.textContent = `Detectado (${result.codeResult.format}):\n${result.codeResult.code}`;
+      if(result.box){ drawPolyOnCanvas(ctx, result.box); }
+      imgStatus.textContent = '¡Listo (barras)!';
+      setImgProgress(100);
+    } else {
+      imgResult.textContent = 'No se detectó ningún código.';
+      imgStatus.textContent = 'Intenta con una foto más nítida o más iluminada.';
+      hideImgProgress();
+    }
+  });
+});
+
+function drawBoxOnCanvas(ctx, pts, color='#00ff99'){
+  ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for(let i=1;i<pts.length;i++){ ctx.lineTo(pts[i].x, pts[i].y); }
+  ctx.closePath(); ctx.stroke(); ctx.restore();
+}
+function drawPolyOnCanvas(ctx, pts, color='#ff4d4d'){
+  ctx.save(); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for(let i=1;i<pts.length;i++){ ctx.lineTo(pts[i][0], pts[i][1]); }
+  ctx.closePath(); ctx.stroke(); ctx.restore();
+}
+</script>
+</body>
+</html>

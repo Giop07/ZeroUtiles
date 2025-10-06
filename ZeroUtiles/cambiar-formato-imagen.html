@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cambiar formato de imagen — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header,footer{background:var(--panel);padding:16px;text-align:center}
+h1{color:var(--mint);margin:6px 0}
+main{padding:18px;max-width:1100px;margin:0 auto}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:center;margin:10px 0}
+label.btn{background:#2a2a2a;border:1px solid #3a3a3a;padding:10px 14px;border-radius:12px;cursor:pointer}
+#file{display:none}
+.filename{color:#9adbbf}
+select, input[type=range], input[type=color]{padding:8px;border-radius:10px;border:1px solid #3a3a3a;background:#111;color:#fff}
+button{background:var(--mint);border:none;padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:800;color:#00331f}
+.panel{background:#111;border:1px solid #2a2a2a;border-radius:12px;padding:12px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){.grid{grid-template-columns:1fr 1fr}}
+.board{position:relative; background:conic-gradient(#e6e6e6 25%,#cfcfcf 0 50%,#e6e6e6 0 75%,#cfcfcf 0) 0 0/22px 22px; border-radius:10px; overflow:hidden}
+canvas{display:block;width:100%;height:auto}
+.small{font-size:.9rem;color:#bbb}
+.bar-wrap{width:min(560px,95%);height:10px;background:#222;border-radius:999px;margin:12px auto 0;overflow:hidden;display:none}
+.bar{height:100%;width:0;background:var(--mint);transition:width .25s}
+a.link{color:var(--mint);text-decoration:none;font-weight:800}
+.center{text-align:center}
+.badge{color:#bbb;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cambiar formato de imagen</h1>
+  <p class="small">Convierte a PNG, JPG, WebP y (si tu navegador lo soporta) AVIF. Todo ocurre en tu navegador.</p>
+</header>
+
+<main>
+  <div class="row">
+    <label for="file" class="btn">📁 Cargar imagen</label>
+    <input id="file" type="file" accept="image/*">
+    <span id="fname" class="filename"></span>
+  </div>
+
+  <div class="row" style="gap:12px">
+    <label>Formato destino:
+      <select id="format">
+        <option value="image/png">PNG (.png)</option>
+        <option value="image/jpeg">JPG (.jpg)</option>
+        <option value="image/webp">WebP (.webp)</option>
+        <option value="image/avif">AVIF (.avif)</option>
+      </select>
+    </label>
+
+    <label id="qWrap" class="small" style="display:none">
+      Calidad:
+      <input id="quality" type="range" min="0.4" max="1" step="0.01" value="0.9">
+      <span id="qVal">90%</span>
+    </label>
+
+    <label id="bgWrap" class="small" style="display:none">
+      Fondo (si no hay transparencia):
+      <input id="bg" type="color" value="#ffffff">
+    </label>
+
+    <button id="convert">Convertir</button>
+    <a id="download" class="link" style="display:none" download="">⬇ Descargar</a>
+  </div>
+
+  <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
+  <p id="status" class="badge">Sube una imagen para empezar. TIP: si tu imagen tiene transparencia y conviertes a JPG/AVIF, el área transparente se rellenará con el color de fondo.</p>
+
+  <div class="grid">
+    <div class="panel">
+      <h3>Origen</h3>
+      <div id="beforeBoard" class="board" style="aspect-ratio:16/10"><canvas id="before"></canvas></div>
+      <p class="small" id="metaIn"></p>
+    </div>
+    <div class="panel">
+      <h3>Resultado</h3>
+      <div id="afterBoard" class="board" style="aspect-ratio:16/10"><canvas id="after"></canvas></div>
+      <p class="small" id="metaOut"></p>
+    </div>
+  </div>
+
+  <div class="center" style="margin-top:16px">
+    <a href="index.html" class="link">⬅ Volver al inicio</a>
+  </div>
+</main>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<script>
+const fileEl = document.getElementById('file');
+const fname  = document.getElementById('fname');
+const beforeC= document.getElementById('before');
+const afterC = document.getElementById('after');
+const btx = beforeC.getContext('2d', { willReadFrequently:true });
+const atx = afterC .getContext('2d', { willReadFrequently:true });
+const formatSel = document.getElementById('format');
+const qWrap = document.getElementById('qWrap');
+const qualityEl = document.getElementById('quality');
+const qVal = document.getElementById('qVal');
+const bgWrap = document.getElementById('bgWrap');
+const bgEl = document.getElementById('bg');
+const convertBtn = document.getElementById('convert');
+const dl = document.getElementById('download');
+const statusEl = document.getElementById('status');
+const barWrap=document.getElementById('barWrap'), bar=document.getElementById('bar');
+const metaIn = document.getElementById('metaIn');
+const metaOut = document.getElementById('metaOut');
+const beforeBoard=document.getElementById('beforeBoard');
+const afterBoard =document.getElementById('afterBoard');
+
+let imgBitmap = null, W=0, H=0, hasAlpha=false;
+let support = { webp:false, avif:false };
+
+function detectSupport(){
+  const c=document.createElement('canvas');
+  try{ support.webp = c.toDataURL('image/webp').startsWith('data:image/webp'); }catch(e){}
+  try{ support.avif = c.toDataURL('image/avif').startsWith('data:image/avif'); }catch(e){}
+  if(!support.webp){
+    [...formatSel.options].forEach(o=>{ if(o.value==='image/webp') o.textContent='WebP (no soportado por tu navegador)'; });
+  }
+  if(!support.avif){
+    [...formatSel.options].forEach(o=>{ if(o.value==='image/avif') o.textContent='AVIF (no soportado por tu navegador)'; });
+  }
+}
+detectSupport();
+
+function setProgress(p,msg){ barWrap.style.display='block'; bar.style.width=Math.max(0,Math.min(100,p))+'%'; if(msg) statusEl.textContent=msg; }
+function hideProgress(){ setTimeout(()=>{ barWrap.style.display='none'; }, 350); }
+
+function fitBoards(w,h){
+  beforeBoard.style.aspectRatio = `${w} / ${h}`;
+  afterBoard .style.aspectRatio = `${w} / ${h}`;
+}
+
+qualityEl.oninput=()=>{ qVal.textContent = Math.round(parseFloat(qualityEl.value)*100)+'%'; };
+
+formatSel.addEventListener('change', ()=>{
+  const fmt = formatSel.value;
+  qWrap.style.display = (fmt==='image/jpeg' || fmt==='image/webp' || (fmt==='image/avif' && support.avif)) ? 'inline-block' : 'none';
+  bgWrap.style.display = (fmt==='image/jpeg') ? 'inline-block' : 'none';
+});
+
+fileEl.addEventListener('change', async ()=>{
+  const f = fileEl.files?.[0]; if(!f) return;
+  fname.textContent = f.name;
+  setProgress(15,'Cargando imagen…');
+
+  let bm;
+  try{
+    bm = await createImageBitmap(f);
+  }catch(e){
+    bm = await new Promise((res,rej)=>{
+      const img=new Image(); img.onload=()=>res(img); img.onerror=rej; img.src=URL.createObjectURL(f);
+    });
+  }
+  imgBitmap = bm; W=bm.width; H=bm.height;
+
+  hasAlpha = await detectAlpha(bm);
+
+  fitBoards(W,H);
+  beforeC.width=W; beforeC.height=H; btx.clearRect(0,0,W,H); btx.drawImage(bm,0,0);
+  afterC.width=W; afterC.height=H; atx.clearRect(0,0,W,H);
+
+  metaIn.textContent = `Entrada: ${W}×${H} px • ${Math.round(f.size/1024)} KB • ${f.type||'desconocido'}`;
+  metaOut.textContent = '';
+  dl.style.display='none';
+  setProgress(60,'Imagen lista');
+  hideProgress();
+});
+
+async function detectAlpha(bitmap){
+  const c=document.createElement('canvas'); c.width=bitmap.width; c.height=bitmap.height;
+  const x=c.getContext('2d', {willReadFrequently:true}); x.drawImage(bitmap,0,0);
+  const id=x.getImageData(0,0,Math.min(64,bitmap.width),Math.min(64,bitmap.height)).data;
+  for(let i=3;i<id.length;i+=4){ if(id[i]!==255) return true; }
+  return false;
+}
+
+convertBtn.addEventListener('click', async ()=>{
+  if(!imgBitmap){ alert('Primero carga una imagen'); return; }
+
+  const target = formatSel.value;
+  if(target==='image/webp' && !support.webp){ alert('Tu navegador no puede crear WebP'); return; }
+  if(target==='image/avif' && !support.avif){ alert('Tu navegador no puede crear AVIF'); return; }
+
+  setProgress(10,'Preparando conversión…');
+
+  const MAX_DIM = 8000;
+  let w=W, h=H, scale=1;
+  if(Math.max(W,H)>MAX_DIM){
+    scale = MAX_DIM/Math.max(W,H);
+    w = Math.round(W*scale); h = Math.round(H*scale);
+  }
+
+  afterC.width=w; afterC.height=h;
+
+  const needsBg = (target==='image/jpeg') && hasAlpha;
+  if(needsBg){ atx.fillStyle = bgEl.value; atx.fillRect(0,0,w,h); } else { atx.clearRect(0,0,w,h); }
+
+  setProgress(45,'Redibujando…');
+  atx.drawImage(imgBitmap, 0, 0, w, h);
+
+  setProgress(70,'Codificando…');
+
+  const quality = parseFloat(qualityEl.value);
+  const blob = await new Promise((res,rej)=>{
+    try{
+      if(target==='image/jpeg' || target==='image/webp' || target==='image/avif'){
+        afterC.toBlob(b=> b? res(b):rej(new Error('toBlob falló')), target, quality);
+      }else{
+        afterC.toBlob(b=> b? res(b):rej(new Error('toBlob falló')), target);
+      }
+    }catch(e){ rej(e); }
+  }).catch(e=>{
+    console.error(e);
+    alert('Este formato no es compatible para exportar en tu navegador.');
+    hideProgress();
+  });
+  if(!blob) return;
+
+  const url = URL.createObjectURL(blob);
+  const ext = extFromMime(target);
+  dl.href = url;
+  dl.download = autoName(fname.textContent, ext);
+  dl.style.display='inline-block';
+
+  metaOut.textContent = `Salida: ${w}×${h} px • ${Math.round(blob.size/1024)} KB • ${ext.toUpperCase()}`;
+  setProgress(100,'¡Listo! Descarga tu imagen.');
+  hideProgress();
+});
+
+function extFromMime(m){
+  if(m==='image/png') return 'png';
+  if(m==='image/jpeg') return 'jpg';
+  if(m==='image/webp') return 'webp';
+  if(m==='image/avif') return 'avif';
+  return 'png';
+}
+function autoName(original, newExt){
+  if(!original) return `imagen.${newExt}`;
+  const i = original.lastIndexOf('.');
+  const base = i>0 ? original.slice(0,i) : original;
+  return `${base}.${newExt}`;
+}
+
+// Drag & drop
+document.addEventListener('dragover', e=>{ e.preventDefault(); });
+document.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(e.dataTransfer.files && e.dataTransfer.files[0]){
+    fileEl.files = e.dataTransfer.files;
+    fileEl.dispatchEvent(new Event('change'));
+  }
+});
+</script>
+</body>
+</html>

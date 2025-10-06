@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Runner — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b;--red:#ff4d4d;--yellow:#ffd54a;--blue:#3aa3ff}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--panel)}
+h1{margin:0;color:var(--mint);font-size:1.1rem}
+a.link{color:var(--mint);text-decoration:none;font-weight:800}
+.main{max-width:960px;margin:0 auto;padding:12px}
+.canvas-wrap{position:relative; background:
+  conic-gradient(#e6e6e6 25%, #cfcfcf 0 50%, #e6e6e6 0 75%, #cfcfcf 0) 0 0/18px 18px;
+  border-radius:14px; overflow:hidden; box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#game{display:block;width:100%;height:auto;background:#0e0e10}
+.ui{position:absolute;inset:0;pointer-events:none}
+.score{position:absolute;top:8px;left:10px;background:rgba(0,0,0,.35);padding:6px 10px;border-radius:10px}
+.best{position:absolute;top:8px;right:10px;background:rgba(0,0,0,.35);padding:6px 10px;border-radius:10px}
+.lives{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.35);padding:6px 10px;border-radius:10px}
+/* instrucciones fijas abajo */
+.hint{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);
+      background:rgba(0,0,0,.35);padding:8px 12px;border-radius:10px;text-align:center;line-height:1.25}
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px);pointer-events:auto}
+.card{background:#141417;border:1px solid #2a2a2a;border-radius:14px;padding:16px;max-width:420px;text-align:center}
+.card h2{margin:.2rem 0 0.5rem 0;color:var(--mint)}
+.btn{background:var(--mint);color:#091; border:0;border-radius:10px;padding:10px 14px;font-weight:800;cursor:pointer;pointer-events:auto}
+.controls{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{border-bottom:1px solid #2a2a2a;padding:8px;text-align:left;font-size:.95rem}
+.card input{pointer-events:auto;padding:8px;border-radius:8px;border:1px solid #2a2a2a;background:#0f0f10;color:#fff;width:70%}
+footer{padding:14px;text-align:center;color:#bbb}
+</style>
+</head>
+<body>
+<header>
+  <a class="link" href="index.html">⬅ Inicio</a>
+  <h1>ZeroRunner</h1>
+  <span></span>
+</header>
+
+<div class="main">
+  <div class="canvas-wrap">
+    <canvas id="game"></canvas>
+    <div class="ui">
+      <div class="score">Puntos: <span id="score">0</span></div>
+      <div class="lives">Vidas: <span id="lives">1</span></div>
+      <div class="best">Mejor: <span id="best">0</span></div>
+
+      <!-- instrucciones abajo SIEMPRE visibles -->
+      <div class="hint">
+        <div>Click/Toque = salto normal • Mantener = un poco más alto</div>
+        <div>Inicio fácil: nada flota. A los 500 puntos aparece un “¡WOW!”</div>
+        <div>Pausa: <b>P</b></div>
+      </div>
+
+      <!-- overlays -->
+      <div id="startOverlay" class="overlay">
+        <div class="card">
+          <h2>¿Listo?</h2>
+          <p>Esquiva triángulos <span style="color:var(--red)">rojos</span> y cuadrados <span style="color:var(--yellow)">amarillos</span>.</p>
+          <p>Plataformas <span style="color:var(--blue)">azules</span> (seguras) y orbes <span style="color:var(--mint)">mint</span> (+vida) aparecen después.</p>
+          <div class="controls">
+            <button id="startBtn" class="btn">Jugar</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pauseOverlay" class="overlay" style="display:none">
+        <div class="card">
+          <h2>Pausado</h2>
+          <p>Presiona <b>P</b> o el botón para continuar.</p>
+          <div class="controls">
+            <button id="resumeBtn" class="btn">Continuar</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="gameOverOverlay" class="overlay" style="display:none">
+        <div class="card">
+          <h2>¡Perdiste!</h2>
+          <p>Puntaje: <b id="finalScore">0</b></p>
+          <div class="controls">
+            <input id="playerName" placeholder="Tu nombre (opcional)">
+            <button id="saveBtn" class="btn">Guardar</button>
+            <button id="retryBtn" class="btn">Reintentar</button>
+          </div>
+          <div id="tableWrap" style="margin-top:10px"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<script>
+(() => {
+  // ---------- Constantes ----------
+  const MINT = '#00ff99', RED = '#ff4d4d', YELLOW = '#ffd54a', BLUE = '#3aa3ff';
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+
+  const scoreEl = document.getElementById('score');
+  const bestEl  = document.getElementById('best');
+  const livesEl = document.getElementById('lives');
+  const startOverlay  = document.getElementById('startOverlay');
+  const pauseOverlay  = document.getElementById('pauseOverlay');
+  const gameOverOverlay = document.getElementById('gameOverOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const resumeBtn= document.getElementById('resumeBtn');
+  const retryBtn = document.getElementById('retryBtn');
+  const saveBtn  = document.getElementById('saveBtn');
+  const finalScoreEl = document.getElementById('finalScore');
+  const nameInput = document.getElementById('playerName');
+  const tableWrap = document.getElementById('tableWrap');
+
+  const STORAGE_KEY = 'zu_runner_scores_v1';
+
+  let W=0, H=0;
+  function resize() {
+    const wrap = canvas.parentElement.getBoundingClientRect();
+    const ar = 16/9;
+    let w = wrap.width;
+    let h = Math.round(w / ar);
+    if (h > window.innerHeight*0.7) { h = Math.round(window.innerHeight*0.7); w = Math.round(h*ar); }
+    canvas.style.width = w+'px';
+    canvas.style.height = h+'px';
+    canvas.width  = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    W = canvas.width; H = canvas.height;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- Fases ----------
+  const PHASE_EASY   = 14; // s
+  const PHASE_MEDIUM = 28; // s
+
+  const GROUND_Y = () => H - 60;
+
+  // Jugador
+  const player = {
+    x: 90, y: 0, r: 16,
+    vy: 0, onGround: false,
+    groundRef: null
+  };
+
+  // Física “frenética”: subida rápida y caída rápida
+  const physics = {
+    gravity: 2400,         // base
+    fallMultiplier: 3.0,   // cae muy rápido
+    jumpVel: -900,         // SALTO instantáneo alto (toque)
+    holdAccel: -2800,      // empuje extra breve al mantener
+    holdMaxTime: 0.12      // extensión máx ~120 ms (capado)
+  };
+
+  // Entrada
+  let holding = false, holdTime = 0;
+
+  // Estado
+  let obstacles = [];   // rojos/amarillos
+  let platforms = [];   // azules
+  let orbs = [];        // vidas
+  let spawnTimer = 0, platformTimer = 0, orbTimer = 0, nextOrbAt = 7 + Math.random()*7;
+  let spawnEvery = 1.25; // tranquilo al inicio
+  let speed = 260;       // lento al inicio
+  let score = 0, gameTime = 0;
+  let lives = 1, invul = 0;
+  const maxLives = 3;
+  let best  = Number(localStorage.getItem('zu_runner_best')||0);
+  bestEl.textContent = best;
+  livesEl.textContent = lives;
+
+  // WOW (mensaje al llegar a 500 puntos)
+  let wowShown = false, wowTimer = 0;
+
+  let state = 'start';   // start | running | paused | over
+  let lastTs = 0;
+
+  function resetGame() {
+    obstacles = [];
+    platforms = [];
+    orbs = [];
+    spawnTimer = 0;
+    platformTimer = 0;
+    orbTimer = 0; nextOrbAt = 7 + Math.random()*7;
+    spawnEvery = 1.25;
+    speed = 260;
+    score = 0; gameTime = 0;
+    lives = 1; invul = 0;
+    wowShown = false; wowTimer = 0;
+    player.y = GROUND_Y() - player.r;
+    player.vy = 0; player.onGround = true; player.groundRef = 'ground';
+    holding = false; holdTime = 0;
+    bestEl.textContent = best; livesEl.textContent = lives;
+  }
+
+  function currentPhase(){
+    if (gameTime < PHASE_EASY) return 'easy';
+    if (gameTime < PHASE_MEDIUM) return 'medium';
+    return 'hard';
+  }
+
+  // Obstáculos
+  function addObstacle(type, x, y, size){
+    obstacles.push({ type, x, y, size, color: type==='triangle' ? RED : YELLOW });
+  }
+  function spawnObstaclesPattern(){
+    const phase = currentPhase();
+    const baseX = canvas.clientWidth + 30;
+    const gapMin = phase==='easy' ? 170 : (phase==='medium' ? 150 : 140);
+    const gapMax = phase==='easy' ? 250 : (phase==='medium' ? 220 : 210);
+
+    const hFloor = GROUND_Y();
+    const hMidL  = GROUND_Y() - 40;
+    const hMid   = GROUND_Y() - 80;
+
+    const heights = phase==='easy' ? [hFloor] : (phase==='medium' ? [hFloor, hMidL] : [hFloor, hMidL, hMid]);
+
+    const randType = () => Math.random() < 0.55 ? 'triangle' : 'square';
+    const randGap  = () => Math.round(gapMin + Math.random()*(gapMax-gapMin));
+    const randSize = t => (t==='square') ? (28 + (Math.random()*10|0)) : (34 + (Math.random()*10|0));
+    const randH    = () => heights[(Math.random()*heights.length)|0];
+
+    let p = Math.random();
+    if (phase==='easy'){
+      if (p < 0.8){
+        const t1=randType(); addObstacle(t1, baseX, hFloor, randSize(t1));
+      } else {
+        const t1=randType(), t2=randType();
+        addObstacle(t1, baseX, hFloor, randSize(t1));
+        addObstacle(t2, baseX + randGap(), hFloor, randSize(t2));
+      }
+    } else if (phase==='medium'){
+      if (p < 0.55){
+        const t1=randType(); addObstacle(t1, baseX, randH(), randSize(t1));
+      } else {
+        const t1=randType(), t2=randType();
+        addObstacle(t1, baseX, randH(), randSize(t1));
+        addObstacle(t2, baseX + randGap(), randH(), randSize(t2));
+      }
+    } else {
+      if (p < 0.45){
+        const t1=randType(); addObstacle(t1, baseX, randH(), randSize(t1));
+      } else if (p < 0.8){
+        const t1=randType(), t2=randType();
+        addObstacle(t1, baseX, randH(), randSize(t1));
+        addObstacle(t2, baseX + randGap(), randH(), randSize(t2));
+      } else {
+        const t1=randType(), t2=randType(), t3=randType();
+        addObstacle(t1, baseX, randH(), randSize(t1));
+        addObstacle(t2, baseX + randGap(), randH(), randSize(t2));
+        addObstacle(t3, baseX + randGap() + randGap(), randH(), randSize(t3));
+      }
+    }
+  }
+
+  // Plataformas (desde MEDIUM)
+  function spawnPlatform(){
+    const phase = currentPhase();
+    if (phase==='easy') return;
+    if (Math.random() < (phase==='medium' ? 0.25 : 0.3)){
+      const w = 120 + (Math.random()*120|0);
+      const h = 12;
+      const y = GROUND_Y() - (60 + (Math.random()*120|0));
+      const x = canvas.clientWidth + 40;
+      platforms.push({x,y,w,h,color:BLUE});
+    }
+  }
+
+  // Orbes (desde HARD)
+  function spawnOrb(){
+    const phase = currentPhase();
+    if (phase!=='hard') return;
+    if (orbTimer >= nextOrbAt){
+      orbTimer = 0; nextOrbAt = 8 + Math.random()*8;
+      if (Math.random() < 0.35){
+        const r = 5;
+        const y = GROUND_Y() - (80 + Math.random()*140|0);
+        const x = canvas.clientWidth + 30;
+        orbs.push({x,y,r,color:MINT});
+      }
+    }
+  }
+
+  // Entrada
+  function inputDown(){
+    if (state!=='running') return;
+    if (player.onGround){
+      holding = true; holdTime = 0;
+      player.vy = physics.jumpVel;         // salto instantáneo
+      player.onGround = false; player.groundRef = null;
+    }
+  }
+  function inputUp(){
+    if (state!=='running') return;
+    holding = false;
+    if (player.vy < 0){ player.vy *= 0.65; } // corta altura si sueltas pronto
+  }
+
+  // Geometría
+  function circleRect(cx,cy,r, rx,ry,rw,rh){
+    const nx = Math.max(rx, Math.min(cx, rx+rw));
+    const ny = Math.max(ry, Math.min(cy, ry+rh));
+    const dx = cx-nx, dy=cy-ny;
+    return (dx*dx + dy*dy) <= r*r;
+  }
+  function distToSeg(px,py, ax,ay, bx,by){
+    const vx=bx-ax, vy=by-ay;
+    const wx=px-ax, wy=py-ay;
+    const c1 = vx*wx + vy*wy;
+    const c2 = vx*vx + vy*vy;
+    let t = c2? (c1/c2) : 0;
+    t = Math.max(0, Math.min(1, t));
+    const nx = ax + t*vx, ny = ay + t*vy;
+    const dx = px-nx, dy = py-ny;
+    return Math.hypot(dx,dy);
+  }
+  function circleTriangle(cx,cy,r, ax,ay, bx,by, cx2,cy2){
+    const A = ((bx-ax)*(cy2-ay) - (by-ay)*(cx2-ax));
+    const s = ((bx-ax)*(cy - ay) - (by-ay)*(cx - ax)) / A;
+    const t = ((cx2-ax)*(cy - ay) - (cy2-ay)*(cx - ax)) / A;
+    const u = 1 - s - t;
+    const inside = s>=0 && t>=0 && u>=0;
+    if (inside) return true;
+    if (distToSeg(cx,cy, ax,ay, bx,by) <= r) return true;
+    if (distToSeg(cx,cy, bx,by, cx2,cy2) <= r) return true;
+    if (distToSeg(cx,cy, cx2,cy2, ax,ay) <= r) return true;
+    return false;
+  }
+
+  function hitObstacle(){
+    if (invul > 0) return;
+    if (lives > 0){
+      lives -= 1; livesEl.textContent = lives; invul = 1.0;
+    } else { gameOver(); }
+  }
+
+  // Update
+  function update(dt){
+    gameTime += dt;
+
+    // Dificultad suave
+    const phase = currentPhase();
+    speed += dt * (phase==='easy' ? 5 : (phase==='medium' ? 7 : 9));
+    const minSpawn = (phase==='easy' ? 1.05 : (phase==='medium' ? 0.95 : 0.85));
+    spawnEvery = Math.max(minSpawn, spawnEvery - dt*0.008);
+
+    // Extensión (capada)
+    if (holding && !player.onGround && player.vy < 0 && holdTime < physics.holdMaxTime){
+      player.vy += physics.holdAccel * dt;
+      holdTime += dt;
+    }
+
+    // Gravedad + caída rápida
+    player.vy += physics.gravity * dt;
+    if (player.vy > 0) player.vy += physics.gravity * (physics.fallMultiplier - 1) * dt;
+
+    // Movimiento vertical
+    const prevY = player.y;
+    player.y += player.vy * dt;
+
+    // Plataformas (solo si cae)
+    if (player.vy >= 0){
+      for (const p of platforms){
+        const withinX = (player.x >= p.x) && (player.x <= p.x + p.w);
+        const crossed = (prevY + player.r <= p.y) && (player.y + player.r >= p.y);
+        if (withinX && crossed){
+          player.y = p.y - player.r;
+          player.vy = 0; player.onGround = true; player.groundRef = p;
+          break;
+        }
+      }
+    }
+
+    // Suelo
+    if (player.y >= GROUND_Y() - player.r){
+      player.y = GROUND_Y() - player.r;
+      player.vy = 0; player.onGround = true; player.groundRef = 'ground';
+    }
+
+    // Salir de plataforma
+    if (player.onGround && player.groundRef && player.groundRef !== 'ground'){
+      const p = player.groundRef;
+      if (!(player.x >= p.x && player.x <= p.x + p.w)){
+        player.onGround = false; player.groundRef = null;
+      }
+    }
+
+    // Spawns
+    spawnTimer += dt; if (spawnTimer >= spawnEvery){ spawnTimer = 0; spawnObstaclesPattern(); }
+    platformTimer += dt; if (platformTimer >= 1.3){ platformTimer = 0; spawnPlatform(); }
+    orbTimer += dt; spawnOrb();
+
+    // Avance
+    const vx = speed * dt;
+    obstacles.forEach(o => o.x -= vx);
+    platforms.forEach(p => p.x -= vx);
+    orbs.forEach(o => o.x -= vx);
+
+    // Limpiar
+    obstacles = obstacles.filter(o => o.x + o.size > -40);
+    platforms = platforms.filter(p => p.x + p.w > -40);
+    orbs = orbs.filter(o => o.x + o.r > -20);
+
+    // Puntos / invul
+    score += dt * 10;
+    if (invul > 0) invul -= dt;
+    scoreEl.textContent = Math.floor(score);
+
+    // WOW a los 500
+    if (!wowShown && score >= 500){
+      wowShown = true;
+      wowTimer = 2.2; // seg en pantalla
+    }
+    if (wowTimer > 0) wowTimer -= dt;
+
+    // Colisiones
+    const cx = player.x, cy = player.y;
+    for (const o of obstacles){
+      if (o.type==='square'){
+        if (circleRect(cx,cy, player.r, o.x, o.y - o.size, o.size, o.size)) { hitObstacle(); break; }
+      } else {
+        const w=o.size,h=o.size;
+        const ax=o.x, ay=o.y, bx=o.x+w, by=o.y, cx2=o.x+w/2, cy2=o.y-h;
+        if (circleTriangle(cx,cy, player.r, ax,ay, bx,by, cx2,cy2)) { hitObstacle(); break; }
+      }
+    }
+    // Orbes (vidas)
+    for (let i=orbs.length-1;i>=0;i--){
+      const o = orbs[i];
+      const d = Math.hypot(cx - o.x, cy - o.y);
+      if (d <= player.r + o.r){
+        if (lives < maxLives){ lives += 1; livesEl.textContent = lives; }
+        orbs.splice(i,1);
+        invul = Math.max(invul, 0.3);
+      }
+    }
+  }
+
+  // Render
+  function render(){
+    ctx.clearRect(0,0, canvas.clientWidth, canvas.clientHeight);
+
+    // piso
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, H - 60 + 0.5); ctx.lineTo(canvas.clientWidth, H - 60 + 0.5);
+    ctx.stroke();
+
+    // plataformas
+    ctx.fillStyle = '#3aa3ff';
+    platforms.forEach(p=>{ ctx.fillRect(p.x, p.y, p.w, p.h); });
+
+    // jugador (parpadeo si invul)
+    const blink = (invul > 0) ? (Math.floor(performance.now()/100)%2===0) : false;
+    if (!blink){
+      ctx.fillStyle = MINT;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // obstáculos
+    obstacles.forEach(o=>{
+      ctx.fillStyle = o.color;
+      if (o.type==='square'){
+        ctx.fillRect(o.x, o.y - o.size, o.size, o.size);
+      } else {
+        const w=o.size,h=o.size;
+        const ax=o.x, ay=o.y;
+        const bx=o.x+w, by=o.y;
+        const cx2=o.x+w/2, cy2=o.y-h;
+        ctx.beginPath();
+        ctx.moveTo(ax,ay); ctx.lineTo(bx,by); ctx.lineTo(cx2,cy2); ctx.closePath();
+        ctx.fill();
+      }
+    });
+
+    // orbes (vidas)
+    orbs.forEach(o=>{
+      ctx.fillStyle = MINT;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI*2);
+      ctx.fill();
+    });
+
+    // WOW en el cielo (fade)
+    if (wowTimer > 0){
+      const alpha = Math.max(0, Math.min(1, wowTimer / 2.2));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 48px system-ui, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.shadowColor = '#00ff99';
+      ctx.shadowBlur = 18;
+      ctx.fillText('¡WOW!', canvas.clientWidth/2, 20);
+      ctx.restore();
+    }
+  }
+
+  // Loop
+  function loop(ts){
+    if (state!=='running') { lastTs = ts; return; }
+    const dt = Math.min(0.033, (ts - lastTs)/1000 || 0);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Ciclo de vida
+  function start(){
+    resize();
+    resetGame();
+    startOverlay.style.display='none';
+    pauseOverlay.style.display='none';
+    gameOverOverlay.style.display='none';
+    state='running';
+    requestAnimationFrame(loop);
+  }
+  function pause(){
+    if (state!=='running') return;
+    state='paused';
+    pauseOverlay.style.display='flex';
+  }
+  function resume(){
+    if (state!=='paused') return;
+    pauseOverlay.style.display='none';
+    state='running';
+    requestAnimationFrame(loop);
+  }
+  function gameOver(){
+    state='over';
+    finalScoreEl.textContent = Math.floor(score);
+    if (score > best){ best = Math.floor(score); localStorage.setItem('zu_runner_best', best); bestEl.textContent = best; }
+    renderTable();
+    gameOverOverlay.style.display='flex';
+    nameInput.focus();
+  }
+
+  // Top 5 local
+  function getScores(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }catch(e){ return []; } }
+  function saveScore(name, val){
+    const list = getScores();
+    list.push({name:name||'Anónimo', score:Math.floor(val), at:new Date().toISOString()});
+    list.sort((a,b)=>b.score - a.score);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0,5)));
+  }
+  function renderTable(){
+    const rows = getScores().map(s=>`<tr><td>${s.name}</td><td>${s.score}</td></tr>`).join('') || '<tr><td colspan="2">Aún no hay puntajes guardados</td></tr>';
+    tableWrap.innerHTML = `<table><thead><tr><th>Nombre</th><th>Puntaje</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  // Controles
+  window.addEventListener('keydown', (e)=>{
+    if ((e.code==='Space' || e.code==='ArrowUp')){
+      e.preventDefault();
+      if (state==='running') inputDown();
+    }
+    if (e.key==='p' || e.key==='P'){ if (state==='running') pause(); else if (state==='paused') resume(); }
+    if (e.key==='Enter' && state==='start') start();
+  });
+  window.addEventListener('keyup', (e)=>{
+    if (state==='running' && (e.code==='Space' || e.code==='ArrowUp')) inputUp();
+  });
+  canvas.addEventListener('pointerdown', ()=>{ if (state==='running') inputDown(); });
+  window.addEventListener('pointerup', ()=>{ if (state==='running') inputUp(); });
+
+  startBtn.addEventListener('click', start);
+  resumeBtn.addEventListener('click', resume);
+  retryBtn.addEventListener('click', ()=>{ gameOverOverlay.style.display='none'; start(); });
+  saveBtn.addEventListener('click', ()=>{ saveScore(nameInput.value.trim(), score); nameInput.value=''; renderTable(); });
+
+  // init
+  resize(); render();
+})();
+</script>
+</body>
+</html>

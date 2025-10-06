@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contador de Palabras - ZeroUtiles</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    textarea {
+      width: 80%;
+      height: 150px;
+      margin: 20px 0;
+      font-size: 16px;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      resize: none;
+    }
+    .result {
+      font-size: 18px;
+      margin-top: 10px;
+    }
+    button {
+      background-color: #00ff99;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      margin-top: 10px;
+    }
+    button:hover {
+      background-color: #00cc77;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Contador de Palabras</h1>
+    <p>Cuenta palabras y caracteres en segundos ✍️</p>
+  </header>
+
+  <main>
+    <textarea id="texto" placeholder="Escribe o pega tu texto aquí..."></textarea>
+    <br>
+    <button onclick="contar()">Contar</button>
+
+    <div class="result" id="resultado"></div>
+
+    <p><a href="index.html">⬅ Volver a ZeroUtiles</a></p>
+  </main>
+
+  <footer>
+    <p>© 2025 ZeroUtiles — Herramientas web gratuitas</p>
+  </footer>
+
+  <script>
+    function contar() {
+      const texto = document.getElementById('texto').value.trim();
+      const palabras = texto.split(/\s+/).filter(Boolean).length;
+      const caracteres = texto.length;
+      document.getElementById('resultado').innerHTML = 
+        `Palabras: <b>${palabras}</b> | Caracteres: <b>${caracteres}</b>`;
+    }
+  </script>
+</body>
+</html>

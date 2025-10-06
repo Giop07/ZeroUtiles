@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Convertir JPG a PNG - ZeroUtiles</title>
+  <style>
+    body{font-family:system-ui,Arial;background:#0e0e10;color:#f1f1f1;text-align:center;margin:0}
+    header{background:#18181b;padding:16px}
+    h1{color:#00ff99;margin:0}
+    main{padding:20px}
+    input[type="file"]{margin:20px 0}
+    button{background:#00ff99;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:16px}
+    button:hover{background:#00cc77}
+    #preview{margin-top:20px;max-width:300px;border-radius:10px}
+    a.download{display:block;margin-top:16px;color:#00ff99;text-decoration:none;font-weight:700}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Convertir JPG a PNG</h1>
+    <p>Convierte completamente en tu navegador (no se sube nada)</p>
+  </header>
+
+  <main>
+    <input type="file" id="fileInput" accept="image/jpeg,image/jpg" />
+    <br />
+    <button id="btn">Convertir a PNG</button>
+    <br />
+    <img id="preview" alt="Vista previa" />
+    <a id="download" class="download" style="display:none" download="imagen.png">⬇ Descargar PNG</a>
+
+    <p><a href="index.html" style="color:#00ff99">⬅ Volver a ZeroUtiles</a></p>
+  </main>
+
+  <script>
+    document.getElementById('btn').addEventListener('click', function(){
+      const input = document.getElementById('fileInput');
+      const file = input.files && input.files[0];
+      if(!file){ alert('Selecciona primero un archivo JPG'); return; }
+
+      const reader = new FileReader();
+      reader.onload = function(ev){
+        const img = new Image();
+        img.onload = function(){
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width; canvas.height = img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const pngData = canvas.toDataURL('image/png');
+
+          document.getElementById('preview').src = pngData;
+
+          const a = document.getElementById('download');
+          a.href = pngData;
+          a.download = (file.name.replace(/\.(jpg|jpeg)$/i,'') || 'imagen') + '.png';
+          a.style.display = 'inline-block';
+        };
+        img.onerror = () => alert('No se pudo leer la imagen');
+        img.src = ev.target.result;
+      };
+      reader.onerror = () => alert('No se pudo abrir el archivo');
+      reader.readAsDataURL(file);
+    });
+  </script>
+</body>
+</html>

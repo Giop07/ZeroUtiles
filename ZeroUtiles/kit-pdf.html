@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kit PDF — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b;--muted:#bbb}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header,footer{background:var(--panel);padding:16px;text-align:center}
+h1{color:var(--mint);margin:6px 0}
+main{padding:18px;max-width:1200px;margin:0 auto}
+.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center;margin:12px 0}
+label.btn{background:#2a2a2a;border:1px solid #3a3a3a;padding:10px 14px;border-radius:12px;cursor:pointer}
+#files{display:none}
+select,input,button{padding:10px 12px;border-radius:10px;border:1px solid #3a3a3a;background:#111;color:#fff}
+button{background:var(--mint);border:none;color:#00331f;font-weight:800;cursor:pointer}
+button.ghost{background:#1a1a1a;color:#ddd;border:1px solid #2a2a2a}
+.small{font-size:.9rem;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:14px}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.thumb{position:relative;width:100%;aspect-ratio:8.5/11;background:#0f0f10;border:1px solid #222;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.thumb img{max-width:100%;max-height:100%;display:block}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.meta .name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9adbbf}
+.meta .idx{color:#888;font-size:.85rem}
+.actions{display:flex;gap:6px;justify-content:space-between;align-items:center}
+.chk{display:flex;align-items:center;gap:6px}
+.badge{background:#0e0e10;border:1px solid #2a2a2a;border-radius:999px;padding:4px 10px;color:#bbb;font-size:.85rem}
+.bar-wrap{width:min(680px,95%);height:10px;background:#222;border-radius:999px;margin:12px auto 0;overflow:hidden;display:none}
+.bar{height:100%;width:0;background:var(--mint);transition:width .25s}
+a.link{color:var(--mint);text-decoration:none;font-weight:800}
+.center{text-align:center}
+.drop{border:2px dashed #2f2f2f;border-radius:14px;padding:16px;text-align:center;color:#cfcfcf;margin-top:10px}
+.drop.highlight{border-color:var(--mint);color:var(--mint)}
+hr{border:none;border-top:1px solid #242424;margin:10px 0}
+.tip{color:#aaa}
+.rotateBtn{background:#1a1a1a;border:1px solid #333;color:#ddd;padding:6px 8px;border-radius:8px;cursor:pointer}
+.selected{outline:2px solid var(--mint)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Kit PDF</h1>
+  <p class="small">Une, divide, reordena, rota y comprime PDFs, todo en tu navegador ✨</p>
+</header>
+
+<main>
+  <div class="controls">
+    <label for="files" class="btn">📄 Cargar PDF(s)</label>
+    <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+    <span id="count" class="small">Sin páginas</span>
+  </div>
+
+  <div class="controls">
+    <button id="selectAll" class="ghost">Seleccionar todo</button>
+    <button id="clearSel" class="ghost">Limpiar selección</button>
+    <button id="rotL" class="ghost">↶ Rotar -90° (selección)</button>
+    <button id="rotR" class="ghost">↷ Rotar +90° (selección)</button>
+  </div>
+
+  <div class="controls">
+    <button id="exportAll">Unir y exportar (PDF)</button>
+    <button id="exportSel">Dividir: exportar seleccionados (PDF)</button>
+    <span class="badge">Ordena arrastrando tarjetas</span>
+  </div>
+
+  <div class="controls">
+    <span class="badge">Comprimir (rasterizar páginas)</span>
+    <label>Resolución (%)
+      <input id="resPct" type="range" min="40" max="150" step="1" value="90">
+      <span id="resVal" class="small">90%</span>
+    </label>
+    <label>Calidad JPG
+      <input id="jpgQ" type="range" min="0.5" max="1" step="0.01" value="0.9">
+      <span id="jpgQVal" class="small">90%</span>
+    </label>
+    <button id="exportCompressed">Exportar comprimido</button>
+  </div>
+
+  <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
+  <p id="status" class="center tip">Sube uno o varios PDFs. Verás miniaturas: puedes **arrastrar** para reordenar, **marcar** para dividir, y **rotar** por página.</p>
+
+  <div id="drop" class="drop">o arrastra y suelta PDFs aquí</div>
+
+  <div id="pages" class="grid"></div>
+
+  <div class="center" style="margin-top:16px">
+    <a href="index.html" class="link">⬅ Volver al inicio</a>
+  </div>
+</main>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<!-- Librerías -->
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";</script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+
+<script>
+const filesEl = document.getElementById('files');
+const pagesEl = document.getElementById('pages');
+const countEl = document.getElementById('count');
+const statusEl = document.getElementById('status');
+const drop = document.getElementById('drop');
+const barWrap=document.getElementById('barWrap'), bar=document.getElementById('bar');
+
+const selectAllBtn = document.getElementById('selectAll');
+const clearSelBtn = document.getElementById('clearSel');
+const rotLBtn = document.getElementById('rotL');
+const rotRBtn = document.getElementById('rotR');
+
+const exportAllBtn = document.getElementById('exportAll');
+const exportSelBtn = document.getElementById('exportSel');
+const exportCompressedBtn = document.getElementById('exportCompressed');
+const resPct = document.getElementById('resPct'); const resVal = document.getElementById('resVal');
+const jpgQ = document.getElementById('jpgQ'); const jpgQVal = document.getElementById('jpgQVal');
+
+resPct.oninput = ()=> resVal.textContent = resPct.value+'%';
+jpgQ.oninput  = ()=> jpgQVal.textContent = Math.round(parseFloat(jpgQ.value)*100)+'%';
+
+let sources = []; // [{name, ab, pdfjs, pdflib}]
+let pages = [];   // [{id, srcIdx, pageNum, rot, thumbURL, selected}]
+
+function setProgress(p, msg){ barWrap.style.display='block'; bar.style.width=Math.max(0,Math.min(100,p))+'%'; if(msg) statusEl.textContent = msg; }
+function hideProgress(){ setTimeout(()=>barWrap.style.display='none', 400); }
+
+function ext(name){ const i=name.lastIndexOf('.'); return i>0? name.slice(i+1).toLowerCase() : ''; }
+
+// Drag & drop
+['dragenter','dragover'].forEach(evt => drop.addEventListener(evt, e=>{ e.preventDefault(); drop.classList.add('highlight'); }));
+['dragleave','drop'].forEach(evt => drop.addEventListener(evt, e=>{ e.preventDefault(); drop.classList.remove('highlight'); }));
+drop.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(e.dataTransfer.files && e.dataTransfer.files.length){
+    filesEl.files = e.dataTransfer.files;
+    handleFiles();
+  }
+});
+
+filesEl.addEventListener('change', handleFiles);
+
+async function handleFiles(){
+  const fs = [...(filesEl.files||[])].filter(f=> (f.type==='application/pdf' || ext(f.name)==='pdf'));
+  if(!fs.length) return;
+  setProgress(10, 'Leyendo PDFs…');
+  for(const f of fs){
+    const ab = await f.arrayBuffer();
+    const pdfjs = await pdfjsLib.getDocument({data:ab}).promise;
+    sources.push({ name:f.name, ab, pdfjs, pdflib:null });
+    await addPagesFrom(pdfjs, sources.length-1, f.name);
+  }
+  renderPages();
+  hideProgress();
+}
+
+async function addPagesFrom(pdfjsDoc, srcIdx, name){
+  const total = pdfjsDoc.numPages;
+  for(let i=1;i<=total;i++){
+    // miniatura
+    const page = await pdfjsDoc.getPage(i);
+    const vp = page.getViewport({scale:0.2});
+    const c = document.createElement('canvas'); const x = c.getContext('2d');
+    c.width = vp.width; c.height = vp.height;
+    await page.render({canvasContext:x, viewport:vp}).promise;
+    const thumbURL = c.toDataURL('image/jpeg', 0.7);
+    pages.push({ id: crypto.randomUUID(), srcIdx, pageNum:i, rot:0, thumbURL, selected:false, size:[vp.width,vp.height] });
+    setProgress(10 + (i/total)*60, `Generando miniaturas (${i}/${total}) de ${name}`);
+  }
+}
+
+function renderPages(){
+  pagesEl.innerHTML = '';
+  pages.forEach((p)=> pagesEl.appendChild(pageCard(p)));
+  countEl.textContent = `${pages.length} página(s)`;
+  if(!pages._sortableInit){
+    Sortable.create(pagesEl, {
+      animation: 120,
+      ghostClass: 'ghost',
+      onEnd: syncOrderFromDOM
+    });
+    pages._sortableInit = true;
+  }
+}
+
+function pageCard(p){
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = p.id;
+  el.innerHTML = `
+    <div class="thumb"><img src="${p.thumbURL}" style="transform:rotate(${p.rot}deg)"></div>
+    <div class="meta">
+      <span class="name" title="${sources[p.srcIdx].name}">${shortName(sources[p.srcIdx].name)}</span>
+      <span class="idx">Pág. ${p.pageNum}</span>
+    </div>
+    <div class="actions">
+      <div class="chk"><input type="checkbox" ${p.selected?'checked':''}/> <span class="small">Seleccionar</span></div>
+      <div style="display:flex;gap:6px">
+        <button class="rotateBtn" data-dir="-90" title="Rotar -90°">↶</button>
+        <button class="rotateBtn" data-dir="+90" title="Rotar +90°">↷</button>
+      </div>
+    </div>
+  `;
+  const chk = el.querySelector('input[type=checkbox]');
+  chk.addEventListener('change', ()=>{ p.selected = chk.checked; el.classList.toggle('selected', p.selected); });
+  const rBtns = el.querySelectorAll('.rotateBtn');
+  rBtns[0].addEventListener('click', ()=> rotatePage(p, -90, el));
+  rBtns[1].addEventListener('click', ()=> rotatePage(p, +90, el));
+  el.classList.toggle('selected', p.selected);
+  return el;
+}
+
+function rotatePage(p, delta, el){
+  p.rot = ((p.rot + delta)%360 + 360)%360;
+  el.querySelector('img').style.transform = `rotate(${p.rot}deg)`;
+}
+
+function syncOrderFromDOM(){
+  const order = [...pagesEl.children].map(c=>c.dataset.id);
+  pages.sort((a,b)=> order.indexOf(a.id) - order.indexOf(b.id));
+}
+
+function shortName(n){
+  if(n.length<=24) return n;
+  const i = n.lastIndexOf('.');
+  const base = i>0? n.slice(0,i):n; const extn = i>0? n.slice(i):'';
+  return base.slice(0,16)+'…'+extn;
+}
+
+selectAllBtn.onclick = ()=>{ pages.forEach(p=>p.selected=true); renderPages(); };
+clearSelBtn.onclick  = ()=>{ pages.forEach(p=>p.selected=false); renderPages(); };
+rotLBtn.onclick = ()=> bulkRotate(-90);
+rotRBtn.onclick = ()=> bulkRotate(+90);
+function bulkRotate(delta){
+  pages.filter(p=>p.selected).forEach(p=>p.rot=((p.rot+delta)%360+360)%360);
+  renderPages();
+}
+
+// --- Exportar usando pdf-lib: unir/reordenar (respeta rotaciones) ---
+exportAllBtn.onclick = async ()=>{
+  if(!pages.length) return alert('Carga páginas primero');
+  await exportWithPdfLib(pages, 'kitpdf_unido.pdf');
+};
+
+exportSelBtn.onclick = async ()=>{
+  const sel = pages.filter(p=>p.selected);
+  if(!sel.length) return alert('Selecciona páginas para exportar');
+  await exportWithPdfLib(sel, 'kitpdf_seleccion.pdf');
+};
+
+async function ensurePdflibDoc(srcIdx){
+  if(!sources[srcIdx].pdflib){
+    sources[srcIdx].pdflib = await PDFLib.PDFDocument.load(sources[srcIdx].ab);
+  }
+  return sources[srcIdx].pdflib;
+}
+
+async function exportWithPdfLib(list, outName){
+  setProgress(10, 'Preparando exportación…');
+  const outDoc = await PDFLib.PDFDocument.create();
+  for(let i=0;i<list.length;i++){
+    const p = list[i];
+    const src = await ensurePdflibDoc(p.srcIdx);
+    const [copied] = await outDoc.copyPages(src, [p.pageNum-1]);
+    if(p.rot){ copied.setRotation(PDFLib.degrees(p.rot)); }
+    outDoc.addPage(copied);
+    setProgress(10 + (i/list.length)*80, `Copiando página ${i+1}/${list.length}…`);
+  }
+  const bytes = await outDoc.save({useObjectStreams:true});
+  downloadBlob(new Blob([bytes], {type:'application/pdf'}), outName);
+  setProgress(100, '¡Listo! Descargando…'); hideProgress();
+}
+
+// --- Exportar comprimido: rasteriza cada página con pdf.js y reconstruye PDF (más liviano) ---
+exportCompressedBtn.onclick = async ()=>{
+  if(!pages.length) return alert('Carga páginas primero');
+  await exportCompressed(pages, 'kitpdf_comprimido.pdf');
+};
+
+async function exportCompressed(list, outName){
+  const outDoc = await PDFLib.PDFDocument.create();
+  const scalePct = parseInt(resPct.value,10)/100;  // 0.4–1.5
+  const quality  = parseFloat(jpgQ.value);         // 0.5–1
+
+  let done=0;
+  for(const p of list){
+    const src = sources[p.srcIdx];
+    const pdfjs = src.pdfjs;
+    const page = await pdfjs.getPage(p.pageNum);
+    // escala base
+    const baseVp = page.getViewport({scale:1});
+    const renderScale = Math.max(0.4, Math.min(1.6, scalePct));
+    let vp = page.getViewport({scale:renderScale});
+
+    // render a canvas
+    let cw = Math.floor(vp.width), ch = Math.floor(vp.height);
+    // si hay rotación 90/270, intercambiamos dimensiones y rotamos el dibujo
+    const rot = ((p.rot%360)+360)%360;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+
+    if(rot===90 || rot===270){
+      canvas.width = ch; canvas.height = cw;
+      ctx.translate(canvas.width/2, canvas.height/2);
+      ctx.rotate(rot * Math.PI/180);
+      ctx.translate(-cw/2, -ch/2);
+    } else {
+      canvas.width = cw; canvas.height = ch;
+    }
+
+    await page.render({canvasContext: ctx, viewport: vp}).promise;
+
+    // exportar a JPG con calidad
+    const blob = await new Promise((res,rej)=> canvas.toBlob(b=>b?res(b):rej(new Error('toBlob null')), 'image/jpeg', quality));
+    const arr = await blob.arrayBuffer();
+    const img = await outDoc.embedJpg(arr);
+    const pageOut = outDoc.addPage([img.width, img.height]);
+    pageOut.drawImage(img, {x:0, y:0, width:img.width, height:img.height});
+
+    done++;
+    setProgress( (done/list.length)*100, `Comprimir ${done}/${list.length}…`);
+    // liberar memoria
+  }
+
+  const bytes = await outDoc.save({useObjectStreams:true});
+  downloadBlob(new Blob([bytes], {type:'application/pdf'}), outName);
+  hideProgress();
+}
+
+function downloadBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 500);
+}
+</script>
+</body>
+</html>

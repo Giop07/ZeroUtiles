@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cambiar formato de documentos — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header,footer{background:var(--panel);padding:16px;text-align:center}
+h1{color:var(--mint);margin:6px 0}
+main{padding:18px;max-width:1100px;margin:0 auto}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center;margin:10px 0}
+label.btn{background:#2a2a2a;border:1px solid #3a3a3a;padding:10px 14px;border-radius:12px;cursor:pointer}
+#file{display:none}
+.filename{color:#9adbbf}
+select, button{padding:10px 12px;border-radius:10px;border:1px solid #3a3a3a;background:#111;color:#fff}
+button{background:var(--mint);border:none;color:#00331f;font-weight:800;cursor:pointer}
+.panel{background:#111;border:1px solid #2a2a2a;border-radius:12px;padding:12px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){.grid{grid-template-columns:1fr 1fr}}
+.board{position:relative;background:#0c0c0d;border-radius:10px;overflow:hidden;min-height:160px}
+.preview{padding:12px;max-height:420px;overflow:auto;font-family:ui-monospace,Consolas,monospace;background:#0b0b0c}
+.small{font-size:.9rem;color:#bbb}
+.bar-wrap{width:min(560px,95%);height:10px;background:#222;border-radius:999px;margin:12px auto 0;overflow:hidden;display:none}
+.bar{height:100%;width:0;background:var(--mint);transition:width .25s}
+a.link{color:var(--mint);text-decoration:none;font-weight:800}
+.center{text-align:center}
+.badge{color:#bbb;text-align:center}
+.note{color:#bbb;margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cambiar formato de documentos</h1>
+  <p class="small">Convierte **en tu navegador** (sin subir archivos) los formatos más comunes: PDF, DOCX, HTML, XLSX, CSV.</p>
+</header>
+
+<main>
+  <div class="row">
+    <label for="file" class="btn">📄 Cargar documento</label>
+    <input id="file" type="file" accept=".pdf,.docx,.xlsx,.csv,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/html">
+    <span id="fname" class="filename"></span>
+
+    <label>Convertir a:
+      <select id="target">
+        <!-- se rellena dinámicamente según el origen -->
+      </select>
+    </label>
+
+    <button id="convert">Convertir</button>
+    <a id="download" class="link" style="display:none" download="">⬇ Descargar</a>
+  </div>
+
+  <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
+  <p id="status" class="badge">Sube un documento para empezar.</p>
+
+  <div class="grid">
+    <div class="panel">
+      <h3>Vista previa de entrada</h3>
+      <div id="inPreview" class="preview"></div>
+      <p class="small" id="metaIn"></p>
+    </div>
+    <div class="panel">
+      <h3>Vista previa de salida</h3>
+      <div id="outPreview" class="preview"></div>
+      <p class="small" id="metaOut"></p>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Soportado en esta versión:</b>
+    <ul>
+      <li>PDF → DOCX (texto extraído por página, estilo básico)</li>
+      <li>DOCX → PDF | HTML</li>
+      <li>HTML → DOCX | PDF</li>
+      <li>XLSX ↔ CSV (primera hoja)</li>
+    </ul>
+    <div>Para PPTX, ODT, ODS, etc., podemos añadir una ruta <i>opcional</i> con servidor (LibreOffice headless) más adelante.</div>
+  </div>
+
+  <div class="center" style="margin-top:16px">
+    <a href="index.html" class="link">⬅ Volver al inicio</a>
+  </div>
+</main>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<!-- Librerías (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.4.1/dist/html-docx.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.19.3/dist/xlsx.full.min.js"></script>
+
+<script>
+const fileEl = document.getElementById('file');
+const fname  = document.getElementById('fname');
+const target = document.getElementById('target');
+const convertBtn = document.getElementById('convert');
+const dl = document.getElementById('download');
+const statusEl = document.getElementById('status');
+const barWrap=document.getElementById('barWrap'), bar=document.getElementById('bar');
+const inPreview = document.getElementById('inPreview');
+const outPreview = document.getElementById('outPreview');
+const metaIn = document.getElementById('metaIn');
+const metaOut = document.getElementById('metaOut');
+
+let currentFile=null, currentType='', currentExt='';
+
+function setProgress(p,msg){ barWrap.style.display='block'; bar.style.width=Math.max(0,Math.min(100,p))+'%'; if(msg) statusEl.textContent=msg; }
+function hideProgress(){ setTimeout(()=>barWrap.style.display='none', 400); }
+
+function extOf(name){ const i=name.lastIndexOf('.'); return i>0? name.slice(i+1).toLowerCase() : ''; }
+
+function detectType(file){
+  const ext = extOf(file.name);
+  let t = file.type || '';
+  if(!t){ // fallback por extensión
+    if(ext==='pdf') t='application/pdf';
+    else if(ext==='docx') t='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    else if(ext==='xlsx') t='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    else if(ext==='csv') t='text/csv';
+    else if(ext==='html' || ext==='htm') t='text/html';
+  }
+  return {mime:t, ext};
+}
+
+function fillTargets(mime, ext){
+  target.innerHTML='';
+  const add = (val,label)=>{ const o=document.createElement('option'); o.value=val; o.textContent=label; target.appendChild(o); };
+  if(mime==='application/pdf' || ext==='pdf'){
+    add('docx','DOCX (.docx)');
+  } else if (mime.includes('wordprocessingml') || ext==='docx'){
+    add('pdf','PDF (.pdf)'); add('html','HTML (.html)');
+  } else if (mime==='text/html' || ext==='html' || ext==='htm'){
+    add('docx','DOCX (.docx)'); add('pdf','PDF (.pdf)');
+  } else if (mime.includes('spreadsheetml') || ext==='xlsx'){
+    add('csv','CSV (.csv)');
+  } else if (mime==='text/csv' || ext==='csv'){
+    add('xlsx','XLSX (.xlsx)');
+  } else {
+    add('pdf','PDF (.pdf)'); // fallback genérico
+  }
+}
+
+fileEl.addEventListener('change', async ()=>{
+  const f = fileEl.files?.[0]; if(!f) return;
+  currentFile=f; const det=detectType(f); currentType=det.mime; currentExt=det.ext;
+  fname.textContent=f.name;
+  dl.style.display='none'; outPreview.innerHTML=''; metaOut.textContent='';
+  fillTargets(currentType, currentExt);
+
+  // Vista previa de entrada
+  inPreview.innerHTML='(generando vista previa…)';
+  setProgress(20,'Leyendo documento…');
+
+  try{
+    if(currentType==='application/pdf' || currentExt==='pdf'){
+      // Texto de la primera página como preview
+      const ab = await f.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({data:ab}).promise;
+      const page = await pdf.getPage(1);
+      const txt = await page.getTextContent();
+      const text = txt.items.map(i=>i.str).join(' ');
+      inPreview.textContent = text.slice(0,2000) || '(PDF sin texto seleccionable)';
+      metaIn.textContent = `PDF • ${pdf.numPages} página(s) • ${Math.round(f.size/1024)} KB`;
+    } else if (currentType.includes('wordprocessingml') || currentExt==='docx'){
+      const arrayBuffer = await f.arrayBuffer();
+      const res = await window.mammoth.convertToHtml({arrayBuffer});
+      inPreview.innerHTML = res.value || '(DOCX vacío)';
+      metaIn.textContent = `DOCX • ${Math.round(f.size/1024)} KB`;
+    } else if (currentType.includes('spreadsheetml') || currentExt==='xlsx'){
+      const ab=await f.arrayBuffer();
+      const wb = XLSX.read(ab, {type:'array'});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const csv = XLSX.utils.sheet_to_csv(sheet).split('\n').slice(0,20).join('\n');
+      inPreview.textContent = csv || '(Hoja vacía)';
+      metaIn.textContent = `XLSX • Hojas: ${wb.SheetNames.length} • ${Math.round(f.size/1024)} KB`;
+    } else if (currentType==='text/csv' || currentExt==='csv'){
+      const text = await f.text();
+      inPreview.textContent = text.split('\n').slice(0,30).join('\n');
+      metaIn.textContent = `CSV • ${Math.round(f.size/1024)} KB`;
+    } else if (currentType==='text/html' || currentExt==='html' || currentExt==='htm'){
+      const text = await f.text();
+      inPreview.textContent = ''; inPreview.insertAdjacentHTML('beforeend', text.slice(0,5000));
+      metaIn.textContent = `HTML • ${Math.round(f.size/1024)} KB`;
+    } else {
+      inPreview.textContent = '(Formato no reconocido para previsualizar)';
+      metaIn.textContent = `${currentType||currentExt} • ${Math.round(f.size/1024)} KB`;
+    }
+    setProgress(60,'Documento listo');
+  }catch(err){
+    console.error(err);
+    inPreview.textContent='(No se pudo generar la vista previa)';
+    setProgress(60,'Documento cargado (sin preview)');
+  } finally {
+    hideProgress();
+  }
+});
+
+convertBtn.addEventListener('click', async ()=>{
+  if(!currentFile){ alert('Primero carga un documento'); return; }
+  const t = target.value;
+  setProgress(10,'Convirtiendo…');
+  dl.style.display='none'; outPreview.innerHTML=''; metaOut.textContent='';
+
+  try{
+    if((currentType==='application/pdf' || currentExt==='pdf') && t==='docx'){
+      await pdfToDocx(currentFile);
+    } else if ((currentType.includes('wordprocessingml') || currentExt==='docx') && t==='pdf'){
+      await docxToPdf(currentFile);
+    } else if ((currentType.includes('wordprocessingml') || currentExt==='docx') && t==='html'){
+      await docxToHtml(currentFile);
+    } else if ((currentType==='text/html' || currentExt==='html' || currentExt==='htm') && t==='docx'){
+      await htmlToDocx(currentFile);
+    } else if ((currentType==='text/html' || currentExt==='html' || currentExt==='htm') && t==='pdf'){
+      await htmlToPdf(currentFile);
+    } else if ((currentType.includes('spreadsheetml') || currentExt==='xlsx') && t==='csv'){
+      await xlsxToCsv(currentFile);
+    } else if ((currentType==='text/csv' || currentExt==='csv') && t==='xlsx'){
+      await csvToXlsx(currentFile);
+    } else {
+      alert('Esa combinación aún no está soportada.');
+      hideProgress(); return;
+    }
+    setProgress(100,'¡Listo! Descarga tu archivo.');
+    hideProgress();
+  }catch(e){
+    console.error(e);
+    alert('Error durante la conversión.');
+    hideProgress();
+  }
+});
+
+// ---- Conversiones ----
+
+// PDF -> DOCX (extrae texto con pdf.js y genera DOCX básico)
+async function pdfToDocx(file){
+  setProgress(20,'Leyendo PDF…');
+  const ab = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({data:ab}).promise;
+  let html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Arial, sans-serif;">';
+  for(let p=1;p<=pdf.numPages;p++){
+    setProgress(20 + (70*(p/pdf.numPages)),'Extrayendo texto…');
+    const page = await pdf.getPage(p);
+    const txt = await page.getTextContent();
+    const text = txt.items.map(i=>i.str).join(' ');
+    html += `<h2 style="page-break-before:always">Página ${p}</h2><p>${escapeHtml(text)}</p>`;
+  }
+  html += '</body></html>';
+  const blob = window.htmlDocx.asBlob(html);
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'docx');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  outPreview.textContent='(DOCX generado: descarga para abrirlo en Word/LibreOffice)';
+  metaOut.textContent = `DOCX • Texto básico (sin imágenes/maquetación)`;
+}
+
+// DOCX -> HTML (mammoth)
+async function docxToHtml(file){
+  setProgress(30,'Leyendo DOCX…');
+  const arrayBuffer = await file.arrayBuffer();
+  const res = await window.mammoth.convertToHtml({arrayBuffer});
+  const html = res.value || '<p>(vacío)</p>';
+  outPreview.innerHTML = html;
+  const blob = new Blob([html], {type:'text/html'});
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'html');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  metaOut.textContent = 'HTML • Conversión de estilo básico';
+}
+
+// DOCX -> PDF (DOCX→HTML con mammoth y luego HTML→PDF con jsPDF+html2canvas)
+async function docxToPdf(file){
+  setProgress(30,'Convirtiendo a HTML…');
+  const arrayBuffer = await file.arrayBuffer();
+  const res = await window.mammoth.convertToHtml({arrayBuffer});
+  const html = `<div style="width:800px;padding:20px;font-family:Arial">${res.value||''}</div>`;
+  outPreview.innerHTML = html;
+
+  setProgress(65,'Renderizando a PDF…');
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit:'pt', format:'a4' });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const margin = 20;
+
+  // Render HTML a imagen y colocar en páginas (simple)
+  const node = outPreview.firstChild;
+  const canvas = await html2canvas(node, {scale:2, background:'#ffffff'});
+  const imgData = canvas.toDataURL('image/jpeg', 0.95);
+
+  const imgW = pageW - margin*2;
+  const imgH = canvas.height * (imgW / canvas.width);
+  let y = margin, x = margin;
+  let pageH = pdf.internal.pageSize.getHeight();
+
+  if (imgH < pageH - margin*2){
+    pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
+  } else {
+    // Partir en varias páginas
+    let sY = 0;
+    const step = (pageH - margin*2) * (canvas.width/imgW);
+    while (sY < canvas.height){
+      const slice = document.createElement('canvas');
+      slice.width = canvas.width; slice.height = Math.min(step, canvas.height - sY);
+      slice.getContext('2d').drawImage(canvas, 0, sY, canvas.width, slice.height, 0, 0, canvas.width, slice.height);
+      const part = slice.toDataURL('image/jpeg', 0.95);
+      pdf.addImage(part, 'JPEG', x, margin, imgW, (slice.height * (imgW/canvas.width)));
+      sY += step;
+      if (sY < canvas.height) pdf.addPage();
+    }
+  }
+
+  const blob = pdf.output('blob');
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'pdf');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  metaOut.textContent = 'PDF • Render básico (formatos complejos pueden variar)';
+}
+
+// HTML -> DOCX (html-docx-js)
+async function htmlToDocx(file){
+  setProgress(30,'Leyendo HTML…');
+  const htmlText = await file.text();
+  outPreview.innerHTML = htmlText;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${htmlText}</body></html>`;
+  const blob = window.htmlDocx.asBlob(html);
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'docx');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  metaOut.textContent = 'DOCX • A partir de HTML';
+}
+
+// HTML -> PDF (jsPDF + html2canvas)
+async function htmlToPdf(file){
+  setProgress(30,'Leyendo HTML…');
+  const htmlText = await file.text();
+  outPreview.innerHTML = `<div style="width:800px;padding:20px;font-family:Arial">${htmlText}</div>`;
+
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit:'pt', format:'a4' });
+  const pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight(), margin=20;
+
+  const node = outPreview.firstChild;
+  const canvas = await html2canvas(node, {scale:2, background:'#ffffff'});
+  const imgData = canvas.toDataURL('image/jpeg', 0.95);
+
+  const imgW = pageW - margin*2;
+  const imgH = canvas.height * (imgW / canvas.width);
+  if (imgH <= pageH - margin*2){
+    pdf.addImage(imgData, 'JPEG', margin, margin, imgW, imgH);
+  } else {
+    let sY=0, step=(pageH - margin*2) * (canvas.width/imgW);
+    while (sY < canvas.height){
+      const slice = document.createElement('canvas');
+      slice.width = canvas.width; slice.height = Math.min(step, canvas.height - sY);
+      slice.getContext('2d').drawImage(canvas, 0, sY, canvas.width, slice.height, 0, 0, canvas.width, slice.height);
+      const part = slice.toDataURL('image/jpeg', 0.95);
+      pdf.addImage(part, 'JPEG', margin, margin, imgW, (slice.height * (imgW/canvas.width)));
+      sY += step;
+      if (sY < canvas.height) pdf.addPage();
+    }
+  }
+  const blob = pdf.output('blob');
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'pdf');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  metaOut.textContent = 'PDF • A partir de HTML';
+}
+
+// XLSX -> CSV (primera hoja)
+async function xlsxToCsv(file){
+  setProgress(30,'Leyendo XLSX…');
+  const ab = await file.arrayBuffer();
+  const wb = XLSX.read(ab, {type:'array'});
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const csv = XLSX.utils.sheet_to_csv(sheet);
+  outPreview.textContent = csv.split('\n').slice(0,100).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'csv');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  metaOut.textContent = 'CSV • Primera hoja convertida';
+}
+
+// CSV -> XLSX
+async function csvToXlsx(file){
+  setProgress(30,'Leyendo CSV…');
+  const text = await file.text();
+  const rows = XLSX.utils.sheet_to_json(XLSX.read(text, {type:'string'}).Sheets.Sheet1 || XLSX.utils.aoa_to_sheet(text.split('\n').map(r=>r.split(','))), {header:1, raw:false});
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Hoja1');
+  const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+  const blob = new Blob([out], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const url = URL.createObjectURL(blob);
+  const outName = replaceExt(file.name,'xlsx');
+  dl.href = url; dl.download = outName; dl.style.display='inline-block';
+  outPreview.textContent = '(XLSX generado: descarga para abrirlo)';
+  metaOut.textContent = 'XLSX • Desde CSV';
+}
+
+// Helpers
+function replaceExt(name,newExt){
+  const i = name.lastIndexOf('.'); const base = i>0? name.slice(0,i) : name;
+  return `${base}.${newExt}`;
+}
+function escapeHtml(s){ return s.replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+
+// Drag & drop cómodo
+document.addEventListener('dragover', e=>{ e.preventDefault(); });
+document.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(e.dataTransfer.files && e.dataTransfer.files[0]){
+    fileEl.files = e.dataTransfer.files;
+    fileEl.dispatchEvent(new Event('change'));
+  }
+});
+</script>
+</body>
+</html>

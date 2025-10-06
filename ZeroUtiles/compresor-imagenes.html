@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Compresor de imágenes — ZeroUtiles</title>
+<link rel="icon" href="data:,"/>
+<style>
+:root{--mint:#00ff99;--bg:#0e0e10;--fg:#f1f1f1;--panel:#18181b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--fg)}
+header,footer{background:var(--panel);padding:16px;text-align:center}
+h1{color:var(--mint);margin:6px 0}
+main{padding:18px;max-width:1100px;margin:0 auto}
+.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center;margin:12px 0}
+label.btn{background:#2a2a2a;border:1px solid #3a3a3a;padding:10px 14px;border-radius:12px;cursor:pointer}
+#files{display:none}
+.small{font-size:.9rem;color:#bbb}
+select, input, button{padding:10px 12px;border-radius:10px;border:1px solid #3a3a3a;background:#111;color:#fff}
+button{background:var(--mint);border:none;color:#00331f;font-weight:800;cursor:pointer}
+.grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+@media(min-width:800px){.grid{grid-template-columns:1fr 1fr}}
+.drop{border:2px dashed #2f2f2f;border-radius:14px;padding:16px;text-align:center;color:#cfcfcf}
+.drop.highlight{border-color:var(--mint);color:var(--mint)}
+.item{background:#111;border:1px solid #2a2a2a;border-radius:12px;padding:12px;display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:center}
+.thumb{width:84px;height:84px;border-radius:10px;overflow:hidden;background:
+  conic-gradient(#e6e6e6 25%,#cfcfcf 0 50%,#e6e6e6 0 75%,#cfcfcf 0) 0 0/16px 16px}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.meta{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.badge{background:#0e0e10;border:1px solid #2a2a2a;border-radius:999px;padding:4px 10px;color:#bbb;font-size:.85rem}
+.bar-wrap{width:100%;height:8px;background:#222;border-radius:999px;overflow:hidden}
+.bar{height:100%;width:0;background:var(--mint);transition:width .2s}
+a.link{color:var(--mint);text-decoration:none;font-weight:800}
+.center{text-align:center}
+hr{border:none;border-top:1px solid #242424;margin:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Compresor de imágenes</h1>
+  <p class="small">Comprime varias imágenes a la vez. Todo sucede en tu navegador ✨</p>
+</header>
+
+<main>
+  <div class="controls">
+    <label for="files" class="btn">📁 Cargar imágenes</label>
+    <input id="files" type="file" accept="image/*" multiple>
+    <span id="count" class="small">Sin archivos</span>
+  </div>
+
+  <div class="controls">
+    <label>Formato salida:
+      <select id="fmt">
+        <option value="keep">Automático (conservar/optimizar)</option>
+        <option value="image/jpeg">JPG</option>
+        <option value="image/webp">WebP</option>
+        <option value="image/avif">AVIF</option>
+        <option value="image/png">PNG</option>
+      </select>
+    </label>
+
+    <label>Calidad:
+      <input id="quality" type="range" min="0.4" max="1" step="0.01" value="0.85">
+      <span id="qVal" class="small">85%</span>
+    </label>
+
+    <label>Objetivo ≤ (KB) <span class="small">(opcional)</span>
+      <input id="targetKB" type="number" min="0" step="1" placeholder="ej. 250">
+    </label>
+
+    <label title="Si conviertes PNG con transparencia a JPG, se rellena con este color">
+      Fondo para JPG:
+      <input id="bg" type="color" value="#ffffff">
+    </label>
+
+    <label>Máx. lado (px) <span class="small">(0 = no redimensionar)</span>
+      <input id="maxSide" type="number" min="0" step="1" value="0">
+    </label>
+
+    <button id="go">Comprimir</button>
+    <button id="zipBtn" disabled>⬇ Descargar todo (.zip)</button>
+  </div>
+
+  <div id="drop" class="drop">Arrastra y suelta imágenes aquí</div>
+
+  <div class="grid" id="list"></div>
+
+  <div class="center" style="margin-top:16px">
+    <a href="index.html" class="link">⬅ Volver al inicio</a>
+  </div>
+</main>
+
+<footer>© 2025 ZeroUtiles</footer>
+
+<!-- JSZip para empaquetar -->
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+const filesEl = document.getElementById('files');
+const drop = document.getElementById('drop');
+const list = document.getElementById('list');
+const count = document.getElementById('count');
+const goBtn = document.getElementById('go');
+const zipBtn = document.getElementById('zipBtn');
+const fmtSel = document.getElementById('fmt');
+const qualityEl = document.getElementById('quality');
+const qVal = document.getElementById('qVal');
+const targetKBEl = document.getElementById('targetKB');
+const bgEl = document.getElementById('bg');
+const maxSideEl = document.getElementById('maxSide');
+
+let support = { webp:false, avif:false };
+(() => { // detección soporte
+  const c=document.createElement('canvas');
+  try{ support.webp = c.toDataURL('image/webp').startsWith('data:image/webp'); }catch(e){}
+  try{ support.avif = c.toDataURL('image/avif').startsWith('data:image/avif'); }catch(e){}
+  if(!support.webp){ [...fmtSel.options].forEach(o=>{ if(o.value==='image/webp') o.textContent='WebP (no soportado)'; }); }
+  if(!support.avif){ [...fmtSel.options].forEach(o=>{ if(o.value==='image/avif') o.textContent='AVIF (no soportado)'; }); }
+})();
+
+qualityEl.oninput = () => qVal.textContent = Math.round(parseFloat(qualityEl.value)*100)+'%';
+
+let items = []; // {file, url, img, w,h, hasAlpha, el, bar, out:{blob,url,name,size}}
+
+filesEl.addEventListener('change', handleFiles);
+['dragenter','dragover'].forEach(evt => drop.addEventListener(evt, e => {e.preventDefault(); drop.classList.add('highlight');}));
+['dragleave','drop'].forEach(evt => drop.addEventListener(evt, e => {e.preventDefault(); drop.classList.remove('highlight');}));
+drop.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(e.dataTransfer.files && e.dataTransfer.files.length){
+    filesEl.files = e.dataTransfer.files; // para reutilizar handleFiles
+    handleFiles();
+  }
+});
+
+function clearList(){ items.forEach(it=>{ URL.revokeObjectURL(it.url); if(it.out?.url) URL.revokeObjectURL(it.out.url); }); items=[]; list.innerHTML=''; count.textContent='Sin archivos'; zipBtn.disabled=true; }
+
+function handleFiles(){
+  clearList();
+  const files = [...(filesEl.files||[])].filter(f=>f.type.startsWith('image/'));
+  if(!files.length){ return; }
+  count.textContent = `${files.length} archivo(s)`;
+  files.forEach(async (file, idx)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image(); img.src = url; await img.decode().catch(()=>{});
+    // detectar alfa de un muestreo
+    const hasAlpha = await detectAlpha(img);
+    const it = {file, url, img, w:img.naturalWidth, h:img.naturalHeight, hasAlpha, el:null, bar:null, out:null};
+    renderItem(it);
+    items.push(it);
+  });
+}
+
+function renderItem(it){
+  const el = document.createElement('div');
+  el.className='item';
+  el.innerHTML = `
+    <div class="thumb"><img src="${it.url}" alt=""></div>
+    <div class="meta">
+      <div class="row">
+        <span class="badge">${it.file.name}</span>
+        <span class="badge">${it.w}×${it.h}px</span>
+        <span class="badge">Origen: ${Math.round(it.file.size/1024)} KB</span>
+        <span class="badge">Alpha: ${it.hasAlpha? 'sí':'no'}</span>
+      </div>
+      <div class="bar-wrap"><div class="bar"></div></div>
+      <div class="row" style="justify-content:space-between">
+        <span class="small" data-role="result">Aún sin comprimir</span>
+        <a class="link" data-role="dl" style="display:none" download>Descargar</a>
+      </div>
+    </div>`;
+  list.appendChild(el);
+  it.el = el;
+  it.bar = el.querySelector('.bar');
+}
+
+async function detectAlpha(img){
+  const sw = Math.min(64, img.naturalWidth), sh = Math.min(64, img.naturalHeight);
+  const c = document.createElement('canvas'); c.width=sw; c.height=sh;
+  const x = c.getContext('2d', {willReadFrequently:true});
+  x.drawImage(img, 0,0, sw,sh);
+  const data = x.getImageData(0,0,sw,sh).data;
+  for(let i=3;i<data.length;i+=4){ if(data[i]!==255) return true; }
+  return false;
+}
+
+goBtn.addEventListener('click', compressAll);
+
+async function compressAll(){
+  if(!items.length){ alert('Primero carga imágenes'); return; }
+  zipBtn.disabled = true;
+  const outPromises = items.map((it, idx)=> compressOne(it, idx, items.length));
+  await Promise.all(outPromises);
+  zipBtn.disabled = false;
+}
+
+async function compressOne(it, idx, total){
+  const resLabel = it.el.querySelector('[data-role="result"]');
+  const dlLink = it.el.querySelector('[data-role="dl"]');
+  setBar(it, 5);
+
+  // elegir salida
+  let target = fmtSel.value;
+  if(target==='keep'){
+    // Heurística: si tiene alfa → mantener PNG/WebP; si no, probar AVIF/WebP; si JPG original → WebP/JPG
+    if(it.hasAlpha){
+      target = support.webp ? 'image/webp' : 'image/png';
+    }else{
+      target = support.avif ? 'image/avif' : (support.webp ? 'image/webp' : 'image/jpeg');
+    }
+  }
+  if(target==='image/webp' && !support.webp){ target='image/jpeg'; }
+  if(target==='image/avif' && !support.avif){ target='image/webp'; }
+
+  // redimensionar si aplica
+  const maxSide = parseInt(maxSideEl.value||'0',10);
+  const {canvas:wcan, w, h} = makeCanvas(it.img, maxSide>0 ? maxSide : null);
+
+  // si destino es JPG y hay alfa, rellenar fondo
+  if(target==='image/jpeg' && it.hasAlpha){
+    const ctx = wcan.getContext('2d');
+    const imgData = ctx.getImageData(0,0,w,h);
+    // Para rendimiento, pintamos fondo y re-dibujamos
+    const tmp = document.createElement('canvas'); tmp.width=w; tmp.height=h;
+    const tctx = tmp.getContext('2d'); tctx.fillStyle = bgEl.value; tctx.fillRect(0,0,w,h);
+    tctx.drawImage(wcan,0,0);
+    wcan.width = w; wcan.height = h;
+    wcan.getContext('2d').drawImage(tmp,0,0);
+  }
+
+  const qDefault = parseFloat(qualityEl.value);
+  const targetKB = parseInt(targetKBEl.value||'0',10);
+
+  let blob=null, quality=qDefault;
+
+  if(targetKB>0 && (target==='image/jpeg' || target==='image/webp' || target==='image/avif')){
+    // Búsqueda binaria de calidad para acercarse al objetivo
+    let lo=0.35, hi=Math.min(0.98, Math.max(qDefault,0.5));
+    let best=null;
+    for(let i=0;i<6;i++){
+      const mid = (lo+hi)/2;
+      const b = await encode(wcan, target, mid);
+      const kb = b.size/1024;
+      best = (best==null || Math.abs(kb-targetKB)<Math.abs((best.size/1024)-targetKB)) ? b : best;
+      setBar(it, 10 + (i*14)); // progreso aproximado
+      if(kb > targetKB) hi = mid; else lo = mid;
+      // si ya estamos muy cerca, paramos
+      if (Math.abs(kb - targetKB) < Math.max(8, targetKB*0.06)) { blob=b; quality=mid; break; }
+      if(i===5){ blob=best; quality=mid; }
+    }
+    if(!blob){ blob = await encode(wcan, target, qDefault); }
+  } else {
+    // Compresión directa
+    blob = await encode(wcan, target, qDefault);
+    setBar(it, 85);
+  }
+
+  if(!blob){ resLabel.textContent = 'No se pudo comprimir (formato no soportado)'; setBar(it, 0); return; }
+
+  const outUrl = URL.createObjectURL(blob);
+  const ext = mimeToExt(target);
+  const outName = replaceExt(it.file.name, ext);
+  it.out = { blob, url: outUrl, name: outName, size: blob.size };
+
+  resLabel.textContent = `Salida: ${Math.round(blob.size/1024)} KB • ${ext.toUpperCase()}${targetKBEl.value?` • calidad~${Math.round(quality*100)}%`:''}`;
+  dlLink.style.display='inline-block';
+  dlLink.href = outUrl; dlLink.download = outName;
+
+  setBar(it, 100);
+}
+
+function setBar(it, p){ it.bar.style.width = Math.max(0,Math.min(100,p))+'%'; }
+
+function makeCanvas(img, maxSide=null){
+  let w = img.naturalWidth, h = img.naturalHeight;
+  if (maxSide && Math.max(w,h) > maxSide){
+    const s = maxSide / Math.max(w,h);
+    w = Math.round(w*s); h = Math.round(h*s);
+  }
+  const c = document.createElement('canvas'); c.width=w; c.height=h;
+  const x = c.getContext('2d');
+  x.drawImage(img, 0, 0, w, h);
+  return {canvas:c, w, h};
+}
+
+function encode(canvas, mime, q){
+  return new Promise((res,rej)=>{
+    try{
+      if (mime==='image/png'){
+        canvas.toBlob(b=> b?res(b):rej(new Error('toBlob PNG null')), 'image/png');
+      } else {
+        canvas.toBlob(b=> b?res(b):rej(new Error('toBlob null')), mime, q);
+      }
+    }catch(e){ rej(e); }
+  });
+}
+
+function mimeToExt(m){
+  if(m==='image/jpeg') return 'jpg';
+  if(m==='image/webp') return 'webp';
+  if(m==='image/avif') return 'avif';
+  if(m==='image/png') return 'png';
+  return 'jpg';
+}
+function replaceExt(name, ext){
+  const i=name.lastIndexOf('.'); const base=i>0?name.slice(0,i):name;
+  return `${base}.${ext}`;
+}
+
+// Descargar ZIP
+zipBtn.addEventListener('click', async ()=>{
+  const done = items.filter(it=>it.out);
+  if(!done.length){ alert('Primero comprime tus imágenes'); return; }
+  zipBtn.disabled = true; zipBtn.textContent='Empaquetando…';
+  const zip = new JSZip();
+  done.forEach(it=> zip.file(it.out.name, it.out.blob));
+  const blob = await zip.generateAsync({type:'blob'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='imagenes_comprimidas.zip'; a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(url); zipBtn.disabled=false; zipBtn.textContent='⬇ Descargar todo (.zip)'; }, 400);
+});
+</script>
+</body>
+</html>
